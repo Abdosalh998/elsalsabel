@@ -27,4 +27,5 @@ export const adminService = {
   getBranchColoring: (branchId, params) => api.get(`/admin/branches/${branchId}/coloring`, { params }).then(r => r.data),
   getBranchCustody: (branchId, params) => api.get(`/admin/branches/${branchId}/custody`, { params }).then(r => r.data),
   getBranchTransfers: (branchId, params) => api.get(`/admin/branches/${branchId}/transfers`, { params }).then(r => r.data),
+  getBranchFactoryDetails: (branchId, params) => api.get(`/admin/branches/${branchId}/factory-details`, { params }).then(r => r.data),
 };

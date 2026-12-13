@@ -17,7 +17,11 @@ const authenticate = async (req, res, next) => {
 
     // Fetch fresh user from DB to ensure still active
     const result = await pool.query(
-      'SELECT id, username, role, branch_id, full_name, is_active FROM users WHERE id = $1',
+      `SELECT u.id, u.username, u.role, u.branch_id, u.full_name, u.is_active,
+              COALESCE(b.branch_type, 'trading') AS branch_type
+       FROM users u
+       LEFT JOIN branches b ON b.id = u.branch_id
+       WHERE u.id = $1`,
       [decoded.id]
     );
 
@@ -68,5 +72,12 @@ const errorHandler = (err, req, res, next) => {
   return sendError(res, message, statusCode);
 };
 
+const requireITSupport = (req, res, next) => {
+  if (req.user.role !== 'it_support') {
+    return sendError(res, 'هذه العملية مخصصة لفريق الدعم الفني (IT) فقط.', 403);
+  }
+  next();
+};
+
 const authorizeAdmin = requireAdmin;
-module.exports = { authenticate, requireAdmin, authorizeAdmin, requireBranchAccess, errorHandler };
+module.exports = { authenticate, requireAdmin, authorizeAdmin, requireITSupport, requireBranchAccess, errorHandler };

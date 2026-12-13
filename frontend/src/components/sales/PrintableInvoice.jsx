@@ -157,7 +157,7 @@ const PrintableInvoice = ({ isOpen, onClose, sale }) => {
                         مؤسسة السلسبيل للتجارة والتوزيع
                       </h1>
                       <div style={{ fontSize: '0.85rem', color: '#64748b', marginTop: 3 }}>
-                        {sale.branch_name || 'فرع 45'} — بضاعة عالية الجودة وخامات ممتازة
+                        {sale.branch_name || 'الفؤاد'} — بضاعة عالية الجودة وخامات ممتازة
                       </div>
                       {sale.branch_phone && (
                         <div style={{ fontSize: '0.78rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
@@ -471,7 +471,7 @@ const PrintableInvoice = ({ isOpen, onClose, sale }) => {
               <div style={{ width: '100%', maxWidth: '320px', margin: '0 auto', fontSize: '0.8rem', lineHeight: 1.5, color: '#000' }}>
                 <div style={{ textAlign: 'center', borderBottom: '1px dashed #000', paddingBottom: 8, marginBottom: 8 }}>
                   <div style={{ fontWeight: 800, fontSize: '1.05rem', marginBottom: 2 }}>مؤسسة السلسبيل</div>
-                  <div style={{ fontSize: '0.75rem' }}>{sale.branch_name || 'فرع 45'}</div>
+                  <div style={{ fontSize: '0.75rem' }}>{sale.branch_name || 'الفؤاد'}</div>
                   {sale.branch_phone && <div style={{ fontSize: '0.72rem' }}>هاتف: {sale.branch_phone}</div>}
                   <div style={{ fontWeight: 700, marginTop: 4 }}>إيصال مبيعات #{invoiceNumber}</div>
                   <div style={{ fontSize: '0.7rem' }}>{format(saleDate, 'yyyy/MM/dd')} — {format(createdDate, 'hh:mm a')}</div>

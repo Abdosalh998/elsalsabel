@@ -539,3 +539,73 @@ a:hover { color: var(--primary-light); }
 :root {
   --bg-secondary: var(--bg);
 }
+
+/* ─── Global Print Layout ────────────────────────────────────── */
+@media print {
+  @page {
+    margin: 10mm;
+  }
+
+  html,
+  body,
+  #root,
+  .app-layout,
+  .main-content,
+  .page-wrapper {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow: visible !important;
+    display: block !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .sidebar,
+  .sidebar-overlay,
+  .header,
+  .no-print,
+  .hide-print {
+    display: none !important;
+  }
+
+  .page-container {
+    padding: 0 !important;
+    min-height: 0 !important;
+  }
+
+  .card {
+    box-shadow: none !important;
+    border-color: #cbd5e1 !important;
+    overflow: visible !important;
+  }
+
+  .table-container,
+  .page-container div[style*="overflowX"],
+  .page-container div[style*="overflow-x"] {
+    overflow: visible !important;
+  }
+
+  .page-container table {
+    width: 100% !important;
+    font-size: 0.78rem !important;
+    page-break-inside: auto;
+  }
+
+  .page-container thead {
+    display: table-header-group;
+  }
+
+  .page-container tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}

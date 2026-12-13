@@ -705,7 +705,7 @@
 
 /* Native Print Styles */
 @media print {
-  body * {
+  body:has(#printable-stocktake) * {
     visibility: hidden;
   }
 

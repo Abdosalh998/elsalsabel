@@ -8,12 +8,15 @@ import { format } from 'date-fns';
 import { treasuryService } from '../../services/treasury.service';
 import { customerService } from '../../services/customer.service';
 import custodyService from '../../services/custody.service';
+import { useAuth } from '../../context/AuthContext';
 import DataTable from '../../components/common/DataTable';
 import Modal from '../../components/common/Modal';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import PrintableReceiptVoucher from '../../components/treasury/PrintableReceiptVoucher';
 
 const TreasuryPage = () => {
+  const { user } = useAuth();
+  const isFactory = user?.branch_type === 'factory';
   const [treasury, setTreasury] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [paymentTypes, setPaymentTypes] = useState([]);
@@ -939,55 +942,57 @@ const TreasuryPage = () => {
             <input type="date" className="form-input" value={formData.date} onChange={(e) => setFormData({ ...formData, date: e.target.value })} />
           </div>
 
-          <div className="form-group">
-            <label className="form-label">العميل (اختياري - في حال سداد المديونية)</label>
-            {!editingItem && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                <input
-                  type="checkbox"
-                  id="treasuryNewCustomer"
-                  checked={formData.isNewCustomer}
-                  onChange={(e) => setFormData({ ...formData, isNewCustomer: e.target.checked, customer_id: '', customer_name: '', customer_phone: '' })}
-                />
-                <label htmlFor="treasuryNewCustomer" className="form-label" style={{ margin: 0, cursor: 'pointer' }}>عميل جديد؟</label>
-              </div>
-            )}
-
-            {formData.isNewCustomer && !editingItem ? (
-              <>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="أدخل اسم العميل الجديد"
-                  value={formData.customer_name}
-                  onChange={(e) => setFormData({ ...formData, customer_name: e.target.value })}
-                  autoFocus
-                />
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="رقم الهاتف (اختياري)"
-                  value={formData.customer_phone}
-                  onChange={(e) => setFormData({ ...formData, customer_phone: e.target.value })}
-                  style={{ marginTop: '8px' }}
-                />
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' }}>
+          {!isFactory && (
+            <div className="form-group">
+              <label className="form-label">العميل (اختياري - في حال سداد المديونية)</label>
+              {!editingItem && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
                   <input
                     type="checkbox"
-                    id="saveNewCustomerTreasury"
-                    checked={formData.saveNewCustomer}
-                    onChange={(e) => setFormData({ ...formData, saveNewCustomer: e.target.checked })}
+                    id="treasuryNewCustomer"
+                    checked={formData.isNewCustomer}
+                    onChange={(e) => setFormData({ ...formData, isNewCustomer: e.target.checked, customer_id: '', customer_name: '', customer_phone: '' })}
                   />
-                  <label htmlFor="saveNewCustomerTreasury" className="form-label" style={{ margin: 0, cursor: 'pointer', fontSize: '0.85rem' }}>حفظ العميل في السجل الدائم</label>
+                  <label htmlFor="treasuryNewCustomer" className="form-label" style={{ margin: 0, cursor: 'pointer' }}>عميل جديد؟</label>
                 </div>
-              </>
-            ) : (
-              <select className="form-select" value={formData.customer_id} onChange={(e) => setFormData({ ...formData, customer_id: e.target.value })} disabled={!!editingItem}>
-                <option value="">-- بدون عميل محدد --</option>
-                {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            )}
-          </div>
+              )}
+
+              {formData.isNewCustomer && !editingItem ? (
+                <>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="أدخل اسم العميل الجديد"
+                    value={formData.customer_name}
+                    onChange={(e) => setFormData({ ...formData, customer_name: e.target.value })}
+                    autoFocus
+                  />
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="رقم الهاتف (اختياري)"
+                    value={formData.customer_phone}
+                    onChange={(e) => setFormData({ ...formData, customer_phone: e.target.value })}
+                    style={{ marginTop: '8px' }}
+                  />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' }}>
+                    <input
+                      type="checkbox"
+                      id="saveNewCustomerTreasury"
+                      checked={formData.saveNewCustomer}
+                      onChange={(e) => setFormData({ ...formData, saveNewCustomer: e.target.checked })}
+                    />
+                    <label htmlFor="saveNewCustomerTreasury" className="form-label" style={{ margin: 0, cursor: 'pointer', fontSize: '0.85rem' }}>حفظ العميل في السجل الدائم</label>
+                  </div>
+                </>
+              ) : (
+                <select className="form-select" value={formData.customer_id} onChange={(e) => setFormData({ ...formData, customer_id: e.target.value })} disabled={!!editingItem}>
+                  <option value="">-- بدون عميل محدد --</option>
+                  {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              )}
+            </div>
+          )}
 
           <div className="form-group">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '8px' }}>

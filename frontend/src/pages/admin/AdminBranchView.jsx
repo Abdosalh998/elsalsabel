@@ -5,7 +5,7 @@ import { format, startOfWeek, startOfMonth, subMonths, endOfMonth } from 'date-f
 import {
   ArrowRight, TrendingUp, ShoppingCart, DollarSign, Users, Package, Wallet,
   Calendar, Search, Filter, Palette, HandCoins, ArrowLeftRight, Printer,
-  RefreshCw, CheckCircle2, Clock, RotateCcw, AlertTriangle, ShieldCheck
+  RefreshCw, CheckCircle2, Clock, RotateCcw, AlertTriangle, ShieldCheck, Flame, Truck
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import '../../components/common/DataTable.css';
@@ -19,6 +19,20 @@ const tabs = [
   { key: 'expenses', label: 'المصروفات', icon: DollarSign },
   { key: 'inventory', label: 'المخازن والجرد', icon: Package },
   { key: 'coloring', label: 'أوامر التلوين', icon: Palette },
+  { key: 'custody', label: 'العهد المالية', icon: HandCoins },
+  { key: 'transfers', label: 'التحويلات', icon: ArrowLeftRight },
+];
+
+const factoryTabs = [
+  { key: 'summary', label: 'التحليل المالي والإنتاجي', icon: TrendingUp },
+  { key: 'sales', label: 'مبيعات المصنع', icon: ShoppingCart },
+  { key: 'purchases', label: 'مشتريات المصنع', icon: Truck },
+  { key: 'customers', label: 'عملاء المصنع', icon: Users },
+  { key: 'suppliers', label: 'الموردين وتشغيل القطاعات', icon: Truck },
+  { key: 'production', label: 'التشغيل والأفران', icon: Flame },
+  { key: 'treasury', label: 'الخزينة والسيولة', icon: Wallet },
+  { key: 'expenses', label: 'المصروفات', icon: DollarSign },
+  { key: 'inventory', label: 'المخزن', icon: Package },
   { key: 'custody', label: 'العهد المالية', icon: HandCoins },
   { key: 'transfers', label: 'التحويلات', icon: ArrowLeftRight },
 ];
@@ -120,12 +134,43 @@ const AdminBranchView = () => {
   }, [fetchSummary]);
 
   // Fetch Tab Data
+  const isFactory = branch?.branch_type === 'factory';
+  const visibleTabs = isFactory ? factoryTabs : tabs;
+
   const fetchData = useCallback(() => {
+    if (!branch) return;
     setLoading(true);
     const params = {};
     if (dateFrom) params.dateFrom = dateFrom;
     if (dateTo) params.dateTo = dateTo;
     if (search) params.search = search;
+
+    const factoryTabsSet = new Set(['sales', 'purchases', 'customers', 'suppliers', 'production']);
+    if (isFactory && factoryTabsSet.has(activeTab)) {
+      adminService.getBranchFactoryDetails(branchId, params)
+        .then((r) => {
+          const d = r.data || {};
+          const q = (search || '').trim().toLowerCase();
+          const matchQ = (txt) => !q || String(txt || '').toLowerCase().includes(q);
+          let rows = [];
+          if (activeTab === 'sales') rows = (d.sales || []).filter((x) => matchQ(x.party_name) || matchQ(x.item_name) || matchQ(x.invoice_number));
+          else if (activeTab === 'purchases') rows = (d.purchases || []).filter((x) => matchQ(x.party_name) || matchQ(x.item_name) || matchQ(x.invoice_number));
+          else if (activeTab === 'customers') rows = (d.customers || []).filter((x) => matchQ(x.name) || matchQ(x.customer_code));
+          else if (activeTab === 'suppliers') {
+            rows = [
+              ...(d.suppliers || []).map((s) => ({ ...s, kind: 'مورد خامات', remaining_weight: null })),
+              ...(d.extrusion || []).map((e) => ({ ...e, kind: 'مصنع تشغيل', total_purchases: 0, total_paid: 0, net_balance: e.net_money_balance })),
+            ].filter((x) => matchQ(x.name) || matchQ(x.kind));
+          } else if (activeTab === 'production') {
+            rows = (d.batches || []).filter((b) => matchQ(b.batch_number) || matchQ(b.furnace_operator));
+          }
+          setData(rows);
+          setTabSummary(null);
+        })
+        .catch(() => toast.error('حدث خطأ في تحميل بيانات المصنع'))
+        .finally(() => setLoading(false));
+      return;
+    }
 
     const fetchFns = {
       summary: () => adminService.getBranchSummary(branchId, params),
@@ -177,7 +222,7 @@ const AdminBranchView = () => {
       })
       .catch(() => toast.error('حدث خطأ في تحميل بيانات الفرع'))
       .finally(() => setLoading(false));
-  }, [activeTab, branchId, dateFrom, dateTo, search]);
+  }, [activeTab, branch, branchId, dateFrom, dateTo, isFactory, search]);
 
   useEffect(() => {
     fetchData();
@@ -282,11 +327,11 @@ const AdminBranchView = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab('coloring')}
+                onClick={() => setActiveTab(isFactory ? 'production' : 'coloring')}
                 className="btn btn-secondary"
                 style={{ padding: '12px 10px', fontSize: '0.82rem', justifyContent: 'center' }}
               >
-                🎨 أوامر التلوين
+                {isFactory ? '🔥 التشغيل والأفران' : '🎨 أوامر التلوين'}
               </button>
               <button
                 type="button"
@@ -315,6 +360,32 @@ const AdminBranchView = () => {
             </div>
           </div>
         </div>
+
+        {isFactory && branchSummary?.factory_production && (
+          <div className="card" style={{ padding: 20 }}>
+            <h3 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Flame size={18} color="#d97706" /> مؤشرات تشغيل وإنتاج المصنع
+            </h3>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 12 }}>
+              <div style={{ padding: 12, background: 'var(--bg-secondary)', borderRadius: 8 }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>التشغيلات ({branchSummary.factory_production.batches_count})</div>
+                <strong style={{ fontSize: '1.05rem' }}>{fmt(branchSummary.factory_production.total_input_weight)} كجم مدخلات</strong>
+              </div>
+              <div style={{ padding: 12, background: 'var(--bg-secondary)', borderRadius: 8 }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>القوالب المنتجة</div>
+                <strong style={{ fontSize: '1.05rem', color: '#16a34a' }}>{fmt(branchSummary.factory_production.total_ingots_output)} كجم</strong>
+              </div>
+              <div style={{ padding: 12, background: 'var(--bg-secondary)', borderRadius: 8 }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>السولار / الأجور</div>
+                <strong style={{ fontSize: '1rem' }}>{fmt(branchSummary.factory_production.diesel_liters)} لتر | {fmt(branchSummary.factory_production.wages_total)} ج.م</strong>
+              </div>
+              <div style={{ padding: 12, background: 'var(--bg-secondary)', borderRadius: 8 }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>تشغيل القطاعات (خام / مستلم)</div>
+                <strong style={{ fontSize: '1rem', color: '#0284c7' }}>{fmt(branchSummary.factory_production.extrusion_raw_sent)} / {fmt(branchSummary.factory_production.extrusion_profiles_received)} كجم</strong>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   };
@@ -325,7 +396,97 @@ const AdminBranchView = () => {
     if (activeTab === 'summary') return renderSummaryTab();
     if (!data.length) return <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '40px' }}>لا توجد سجلات مطابقة للفلترة المحددة</div>;
 
-    const configs = {
+    const configs = isFactory ? {
+      sales: [
+        { h: 'رقم الفاتورة', r: (r) => r.invoice_number },
+        { h: 'التاريخ', r: (r) => fmtDate(r.date) },
+        { h: 'الطرف', r: (r) => `${r.party_type === 'customer' ? '[عميل]' : r.party_type === 'supplier' ? '[مورد]' : '[مصنع تشغيل]'} ${r.party_name}` },
+        { h: 'الصنف', r: (r) => r.item_name },
+        { h: 'الصافي (كجم)', r: (r) => fmt(r.net_weight) },
+        { h: 'الإجمالي', r: (r) => <span style={{ color: 'var(--success)', fontWeight: 700 }}>{fmt(r.total_amount)} ج.م</span> },
+        { h: 'المدفوع', r: (r) => fmt(r.paid_amount) },
+      ],
+      purchases: [
+        { h: 'رقم الفاتورة', r: (r) => r.invoice_number },
+        { h: 'التاريخ', r: (r) => fmtDate(r.date) },
+        { h: 'الطرف', r: (r) => `${r.party_type === 'supplier' ? '[مورد]' : r.party_type === 'customer' ? '[عميل]' : '[مصنع تشغيل]'} ${r.party_name}` },
+        { h: 'الصنف / الخامة', r: (r) => r.item_name },
+        { h: 'الصافي (كجم)', r: (r) => fmt(r.net_weight) },
+        { h: 'الإجمالي', r: (r) => <span style={{ color: 'var(--warning)', fontWeight: 700 }}>{fmt(r.total_amount)} ج.م</span> },
+        { h: 'المدفوع', r: (r) => fmt(r.paid_amount) },
+      ],
+      customers: [
+        { h: 'الكود', r: (r) => r.customer_code || '-' },
+        { h: 'العميل', r: (r) => r.name },
+        { h: 'المبيعات', r: (r) => fmt(r.total_sales) },
+        { h: 'مشتريات/مقاصة', r: (r) => fmt(r.total_purchases) },
+        { h: 'المسدد', r: (r) => fmt(r.total_paid) },
+        { h: 'الرصيد', r: (r) => <span style={{ fontWeight: 700, color: Number(r.net_balance) >= 0 ? '#16a34a' : '#dc2626' }}>{fmt(Math.abs(r.net_balance))} ج.م ({Number(r.net_balance) >= 0 ? 'لنا' : 'علينا'})</span> },
+      ],
+      suppliers: [
+        { h: 'النوع', r: (r) => r.kind },
+        { h: 'الاسم', r: (r) => r.name },
+        { h: 'المشتريات', r: (r) => fmt(r.total_purchases) },
+        { h: 'المدفوع', r: (r) => fmt(r.total_paid) },
+        { h: 'خام متبقي', r: (r) => r.remaining_weight !== null ? `${fmt(r.remaining_weight)} كجم` : '-' },
+        { h: 'الرصيد المالي', r: (r) => <span style={{ fontWeight: 700, color: Number(r.net_balance) > 0 ? '#dc2626' : '#16a34a' }}>{fmt(Math.abs(r.net_balance))} ج.م ({Number(r.net_balance) > 0 ? 'علينا' : 'لينا'})</span> },
+      ],
+      production: [
+        { h: 'التشغيلة', r: (r) => `#${r.batch_number}` },
+        { h: 'التاريخ', r: (r) => fmtDate(r.date) },
+        { h: 'الفرن / المشغل', r: (r) => r.furnace_operator || '-' },
+        { h: 'المدخلات (كجم)', r: (r) => fmt(r.total_input_weight) },
+        { h: 'القوالب المنتجة', r: (r) => <span style={{ color: '#16a34a', fontWeight: 700 }}>{fmt(r.ingots_output_weight)} كجم</span> },
+        { h: 'المفترض', r: (r) => fmt(r.expected_output_weight) },
+        { h: 'الاستخلاص %', r: (r) => `${fmt(r.actual_yield_pct)}%` },
+      ],
+      treasury: [
+        { h: 'التاريخ', r: (r) => fmtDate(r.date) },
+        {
+          h: 'النوع',
+          r: (r) => {
+            const isEntryIn = r.source === 'treasury' || r.source === 'transfer_in';
+            return (
+              <span style={{ color: isEntryIn ? 'var(--success)' : 'var(--danger)', fontWeight: 700 }}>
+                {r.source === 'treasury' ? 'وارد خزينة' : r.source === 'expense' ? 'مصروف' : r.source === 'transfer_in' ? 'تحويل وارد' : 'تحويل صادر'}
+              </span>
+            );
+          },
+        },
+        { h: 'المبلغ', r: (r) => `${fmt(r.amount)} ج.م` },
+        { h: 'البيان', r: (r) => r.notes || '-' },
+      ],
+      expenses: [
+        { h: 'التاريخ', r: (r) => fmtDate(r.date) },
+        { h: 'البند / الوصف', r: (r) => r.description },
+        { h: 'المبلغ', r: (r) => <span style={{ color: 'var(--danger)', fontWeight: 700 }}>{fmt(r.amount)} ج.م</span> },
+        { h: 'المستلم', r: (r) => r.recipient_name || '-' },
+        { h: 'ملاحظات', r: (r) => r.notes || '-' },
+      ],
+      inventory: [
+        { h: 'التصنيف', r: (r) => r.company || '-' },
+        { h: 'الصنف', r: (r) => r.product },
+        { h: 'الوارد (كجم)', r: (r) => fmt(r.weight_quantity) },
+        { h: 'المنصرف (كجم)', r: (r) => fmt(r.issued_quantity) },
+        { h: 'المتاح (كجم)', r: (r) => <span style={{ color: '#16a34a', fontWeight: 700 }}>{fmt(r.available_quantity)}</span> },
+      ],
+      custody: [
+        { h: 'التاريخ', r: (r) => fmtDate(r.date) },
+        { h: 'صاحب العهدة', r: (r) => r.person_name },
+        { h: 'النوع', r: (r) => r.type === 'disbursement' ? 'صرف عهدة' : 'استرداد عهدة' },
+        { h: 'المبلغ', r: (r) => `${fmt(r.amount)} ج.م` },
+        { h: 'ملاحظات', r: (r) => r.notes || '-' },
+      ],
+      transfers: [
+        { h: 'رقم التحويل', r: (r) => r.transfer_number },
+        { h: 'التاريخ', r: (r) => fmtDate(r.created_at) },
+        { h: 'من فرع', r: (r) => r.from_branch_name },
+        { h: 'إلى فرع', r: (r) => r.to_branch_name },
+        { h: 'النوع', r: (r) => r.type === 'monetary' ? 'أموال' : 'بضاعة' },
+        { h: 'المبلغ / التفاصيل', r: (r) => r.type === 'monetary' ? `${fmt(r.amount)} ج.م` : r.notes },
+        { h: 'الحالة', r: (r) => r.status === 'completed' ? 'مكتمل' : 'معلق' },
+      ],
+    } : {
       sales: [
         { h: 'الفاتورة', r: (r) => `#${r.invoice_number || r.id}` },
         { h: 'التاريخ', r: (r) => fmtDate(r.date) },
@@ -650,7 +811,7 @@ const AdminBranchView = () => {
           background: 'var(--bg-card)',
         }}
       >
-        {tabs.map(({ key, label, icon: Icon }) => (
+        {visibleTabs.map(({ key, label, icon: Icon }) => (
           <button
             key={key}
             onClick={() => setActiveTab(key)}

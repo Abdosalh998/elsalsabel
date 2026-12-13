@@ -22,7 +22,7 @@ const login = [
       // Find user
       const result = await pool.query(
         `SELECT u.id, u.username, u.password_hash, u.role, u.branch_id, u.full_name, u.is_active,
-                b.name as branch_name, b.code as branch_code
+                b.name as branch_name, b.code as branch_code, COALESCE(b.branch_type, 'trading') as branch_type
          FROM users u
          LEFT JOIN branches b ON b.id = u.branch_id
          WHERE u.username = $1`,
@@ -54,6 +54,7 @@ const login = [
         branch_id: user.branch_id,
         branch_name: user.branch_name,
         branch_code: user.branch_code,
+        branch_type: user.branch_type || 'trading',
         full_name: user.full_name,
       };
 
@@ -71,7 +72,7 @@ const getMe = async (req, res, next) => {
   try {
     const result = await pool.query(
       `SELECT u.id, u.username, u.role, u.branch_id, u.full_name,
-              b.name as branch_name, b.code as branch_code
+              b.name as branch_name, b.code as branch_code, COALESCE(b.branch_type, 'trading') as branch_type
        FROM users u
        LEFT JOIN branches b ON b.id = u.branch_id
        WHERE u.id = $1`,

@@ -28,6 +28,12 @@ const coloringRoutes = require('./modules/coloring/coloring.routes');
 const custodyRoutes = require('./modules/custody/custody.routes');
 const stocktakingRoutes = require('./modules/stocktaking/stocktaking.routes');
 const jardRoutes = require('./modules/jard/jard.routes');
+const factoryCustomersRoutes = require('./modules/factory-customers/factoryCustomers.routes');
+const factorySuppliersRoutes = require('./modules/factory-suppliers/factorySuppliers.routes');
+const factoryProductionRoutes = require('./modules/factory-production/factoryProduction.routes');
+const factoryReportsRoutes = require('./modules/factory-reports/factoryReports.routes');
+const factoryCommerceRoutes = require('./modules/factory-commerce/factoryCommerce.routes');
+const supportRoutes = require('./modules/support/support.routes');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -64,6 +70,12 @@ app.use('/api/coloring', coloringRoutes);
 app.use('/api/custody', custodyRoutes);
 app.use('/api/stocktaking', stocktakingRoutes);
 app.use('/api/jard', jardRoutes);
+app.use('/api/factory/customers', factoryCustomersRoutes);
+app.use('/api/factory/suppliers', factorySuppliersRoutes);
+app.use('/api/factory/production', factoryProductionRoutes);
+app.use('/api/factory/reports', factoryReportsRoutes);
+app.use('/api/factory/commerce', factoryCommerceRoutes);
+app.use('/api/support', supportRoutes);
 
 // ─── Health Check ──────────────────────────────────────────────────────────
 app.get('/api/health', (req, res) => {

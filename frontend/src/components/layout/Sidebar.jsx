@@ -1,4 +1,6 @@
+import { useState, useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
+import { supportService } from '../../services/support.service';
 import {
   Users,
   Wallet,
@@ -16,7 +18,14 @@ import {
   Palette,
   HandCoins,
   ClipboardCheck,
-  Layers
+  Layers,
+  BookOpen,
+  Scale,
+  Flame,
+  Warehouse,
+  Fuel,
+  LifeBuoy,
+  Lock
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import './Layout.css';
@@ -24,8 +33,26 @@ import logo from '../../assets/logo.jpg';
 
 const Sidebar = ({ isOpen, toggleSidebar }) => {
   const { logout, user } = useAuth();
+  const [supportAccess, setSupportAccess] = useState('active');
 
-  const menuItems = [
+  useEffect(() => {
+    let mounted = true;
+    const checkAccess = async () => {
+      try {
+        const res = await supportService.getAccessStatus();
+        if (mounted && res.success && res.data?.mode) {
+          setSupportAccess(res.data.mode);
+        }
+      } catch {
+        // default active on transient error
+      }
+    };
+    checkAccess();
+    const timer = setInterval(checkAccess, 60000);
+    return () => { mounted = false; clearInterval(timer); };
+  }, []);
+
+  const tradingMenuItems = [
     { name: 'الرئيسية', path: '/branch', icon: LayoutDashboard, exact: true },
     { name: 'المتحكم', path: '/branch/pos', icon: Zap, highlight: true },
     { name: 'العملاء', path: '/branch/customers', icon: Users },
@@ -41,7 +68,33 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
     { name: 'العهد', path: '/branch/custody', icon: HandCoins },
     { name: 'التحويلات', path: '/branch/transfers', icon: ArrowLeftRight },
     { name: 'التقارير', path: '/branch/reports', icon: FileText },
+    ...(supportAccess !== 'hidden' ? [{ name: 'الدعم الفني', path: '/branch/support', icon: LifeBuoy, locked: supportAccess === 'locked' }] : []),
   ];
+
+  // المرحلة 1-4 لفرع المصنع: الرئيسية + العملاء + الموردين والموازين + التشغيل + المخزن والخزينة والمصروفات والعهد والتحويلات والتقارير
+  const factoryMenuItems = [
+    { name: 'الرئيسية', path: '/branch', icon: LayoutDashboard, exact: true },
+    { name: 'دليل عملاء المصنع والأصناف', path: '/branch/factory/customers', icon: Users },
+    { name: 'حركة عملاء القطاعات والإدارة', path: '/branch/factory/customer-ledger', icon: BookOpen },
+    { name: 'أرصدة العملاء ومطابقة الأوزان', path: '/branch/factory/customer-balances', icon: Wallet },
+    { name: 'موردين الخامات والأرصدة', path: '/branch/factory/suppliers', icon: Truck },
+    { name: 'الموازين والنولون', path: '/branch/factory/scales', icon: Scale },
+    { name: 'موردين تشغيل القطاعات', path: '/branch/factory/extrusion-suppliers', icon: ArrowLeftRight },
+    { name: 'تشغيل القوالب والمدخلات', path: '/branch/factory/production', icon: Flame },
+    { name: 'صالة الأفران والمرتجعات', path: '/branch/factory/furnace-logs', icon: Warehouse },
+    { name: 'أجور الأفران والسولار', path: '/branch/factory/furnace-wages-fuel', icon: Fuel },
+    { name: 'المبيعات', path: '/branch/sales', icon: ShoppingCart },
+    { name: 'المشتريات', path: '/branch/purchases', icon: Truck },
+    { name: 'المخزن', path: '/branch/inventory', icon: Package },
+    { name: 'الخزينة', path: '/branch/treasury', icon: Landmark },
+    { name: 'المصروفات', path: '/branch/expenses', icon: Receipt },
+    { name: 'العهد', path: '/branch/custody', icon: HandCoins },
+    { name: 'التحويلات', path: '/branch/transfers', icon: ArrowLeftRight },
+    { name: 'التقارير', path: '/branch/reports', icon: FileText },
+    ...(supportAccess !== 'hidden' ? [{ name: 'الدعم الفني', path: '/branch/support', icon: LifeBuoy, locked: supportAccess === 'locked' }] : []),
+  ];
+
+  const menuItems = user?.branch_type === 'factory' ? factoryMenuItems : tradingMenuItems;
 
   return (
     <>
@@ -65,7 +118,8 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
               }}
             >
               <item.icon className="sidebar-icon" size={20} />
-              <span>{item.name}</span>
+              <span style={{ flex: 1 }}>{item.name}</span>
+              {item.locked && <Lock size={14} style={{ opacity: 0.75 }} />}
             </NavLink>
           ))}
         </nav>

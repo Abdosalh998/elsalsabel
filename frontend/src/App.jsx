@@ -26,7 +26,65 @@ import ColoringPage from './pages/branch/ColoringPage';
 import CustodyPage from './pages/branch/CustodyPage';
 import StocktakingPage from './pages/branch/StocktakingPage';
 import JardPage from './pages/branch/JardPage';
+import FactoryCustomersPage from './pages/factory/FactoryCustomersPage';
+import FactoryCustomerLedgerPage from './pages/factory/FactoryCustomerLedgerPage';
+import FactoryCustomerBalancesPage from './pages/factory/FactoryCustomerBalancesPage';
+import FactorySuppliersPage from './pages/factory/FactorySuppliersPage';
+import FactoryScalesPage from './pages/factory/FactoryScalesPage';
+import FactoryExtrusionPage from './pages/factory/FactoryExtrusionPage';
+import FactoryProductionPage from './pages/factory/FactoryProductionPage';
+import FactoryFurnaceLogsPage from './pages/factory/FactoryFurnaceLogsPage';
+import FactoryFurnaceWagesFuelPage from './pages/factory/FactoryFurnaceWagesFuelPage';
+import FactoryDashboard from './pages/factory/FactoryDashboard';
+import FactoryInventoryPage from './pages/factory/FactoryInventoryPage';
+import FactoryReportsPage from './pages/factory/FactoryReportsPage';
+import FactorySalesPage from './pages/factory/FactorySalesPage';
+import FactoryPurchasesPage from './pages/factory/FactoryPurchasesPage';
+import SupportPage from './pages/support/SupportPage';
+import ITLayout from './pages/it/ITLayout';
+import ITDashboardPage from './pages/it/ITDashboardPage';
+import { useAuth } from './context/AuthContext';
 import './index.css';
+
+const BranchIndexRoute = () => {
+  const { user } = useAuth();
+  if (user?.branch_type === 'factory') {
+    return <FactoryDashboard />;
+  }
+  return <BranchDashboard />;
+};
+
+const BranchInventoryRoute = () => {
+  const { user } = useAuth();
+  if (user?.branch_type === 'factory') {
+    return <FactoryInventoryPage />;
+  }
+  return <InventoryPage />;
+};
+
+const BranchReportsRoute = () => {
+  const { user } = useAuth();
+  if (user?.branch_type === 'factory') {
+    return <FactoryReportsPage />;
+  }
+  return <ReportsPage />;
+};
+
+const BranchSalesRoute = () => {
+  const { user } = useAuth();
+  if (user?.branch_type === 'factory') {
+    return <FactorySalesPage />;
+  }
+  return <SalesPage />;
+};
+
+const BranchPurchasesRoute = () => {
+  const { user } = useAuth();
+  if (user?.branch_type === 'factory') {
+    return <FactoryPurchasesPage />;
+  }
+  return <PurchasesPage />;
+};
 
 function App() {
   return (
@@ -70,6 +128,7 @@ function App() {
             <Route path="branches/:branchId" element={<AdminBranchView />} />
             <Route path="reports" element={<AdminReportsPage />} />
             <Route path="users" element={<AdminUsers />} />
+            <Route path="support" element={<SupportPage />} />
           </Route>
 
           {/* Branch — Phase 2 */}
@@ -81,22 +140,46 @@ function App() {
               </ProtectedRoute>
             }
           >
-            <Route index element={<BranchDashboard />} />
+            <Route index element={<BranchIndexRoute />} />
             <Route path="customers" element={<CustomersPage />} />
+            <Route path="factory/customers" element={<FactoryCustomersPage />} />
+            <Route path="factory/customer-ledger" element={<FactoryCustomerLedgerPage />} />
+            <Route path="factory/customer-balances" element={<FactoryCustomerBalancesPage />} />
+            <Route path="factory/suppliers" element={<FactorySuppliersPage />} />
+            <Route path="factory/scales" element={<FactoryScalesPage />} />
+            <Route path="factory/extrusion-suppliers" element={<FactoryExtrusionPage />} />
+            <Route path="factory/production" element={<FactoryProductionPage />} />
+            <Route path="factory/furnace-logs" element={<FactoryFurnaceLogsPage />} />
+            <Route path="factory/furnace-wages-fuel" element={<FactoryFurnaceWagesFuelPage />} />
             <Route path="balances" element={<BalancesPage />} />
-            <Route path="inventory" element={<InventoryPage />} />
-            <Route path="sales" element={<SalesPage />} />
+            <Route path="inventory" element={<BranchInventoryRoute />} />
+            <Route path="sales" element={<BranchSalesRoute />} />
             <Route path="returns" element={<ReturnsPage />} />
             <Route path="treasury" element={<TreasuryPage />} />
             <Route path="expenses" element={<ExpensesPage />} />
             <Route path="custody" element={<CustodyPage />} />
-            <Route path="purchases" element={<PurchasesPage />} />
+            <Route path="purchases" element={<BranchPurchasesRoute />} />
             <Route path="coloring" element={<ColoringPage />} />
             <Route path="pos" element={<POSPage />} />
-            <Route path="reports" element={<ReportsPage />} />
+            <Route path="reports" element={<BranchReportsRoute />} />
             <Route path="transfers" element={<TransfersPage />} />
             <Route path="jard" element={<JardPage />} />
             <Route path="stocktaking" element={<StocktakingPage />} />
+            <Route path="support" element={<SupportPage />} />
+          </Route>
+
+          {/* IT Support Portal */}
+          <Route
+            path="/it"
+            element={
+              <ProtectedRoute roles={['it_support']}>
+                <ITLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<ITDashboardPage mode="tickets" />} />
+            <Route path="announcements" element={<ITDashboardPage mode="announcements" />} />
+            <Route path="access" element={<ITDashboardPage mode="access" />} />
           </Route>
 
 

@@ -7,7 +7,7 @@ const { sendSuccess, sendError, paginate } = require('../../utils/helpers');
 const getBranches = async (req, res, next) => {
   try {
     const result = await pool.query(`
-      SELECT b.id, b.name, b.code, b.address, b.is_active, b.created_at,
+      SELECT b.id, b.name, b.code, COALESCE(b.branch_type, 'trading') as branch_type, b.address, b.is_active, b.created_at,
         (SELECT COUNT(*) FROM users u WHERE u.branch_id = b.id AND u.is_active = true) as user_count,
         COALESCE((SELECT SUM(t.amount) FROM treasury t WHERE t.branch_id = b.id), 0)
           - COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.branch_id = b.id), 0)
@@ -15,9 +15,18 @@ const getBranches = async (req, res, next) => {
           - COALESCE((SELECT SUM(trf_out.amount) FROM transfers trf_out WHERE trf_out.from_branch_id = b.id AND trf_out.type = 'monetary' AND trf_out.status IN ('pending', 'completed')), 0)
           + COALESCE((SELECT SUM(trf_in.amount) FROM transfers trf_in WHERE trf_in.to_branch_id = b.id AND trf_in.type = 'monetary' AND trf_in.status = 'completed'), 0)
           as treasury_total,
-        (SELECT COALESCE(SUM(s.total), 0) FROM sales s WHERE s.branch_id = b.id) as sales_total,
+        CASE WHEN COALESCE(b.branch_type, 'trading') = 'factory' THEN
+          COALESCE((SELECT SUM(fct.sale_total) FROM factory_customer_transactions fct WHERE fct.branch_id = b.id), 0)
+          + COALESCE((SELECT SUM(fs.total_amount) FROM factory_sales fs WHERE fs.branch_id = b.id AND fs.party_type != 'customer'), 0)
+        ELSE (SELECT COALESCE(SUM(s.total), 0) FROM sales s WHERE s.branch_id = b.id) END as sales_total,
         (SELECT COALESCE(SUM(e.amount), 0) FROM expenses e WHERE e.branch_id = b.id) as expenses_total,
-        (SELECT COALESCE(SUM(p.total), 0) FROM purchases p WHERE p.branch_id = b.id) as purchases_total
+        CASE WHEN COALESCE(b.branch_type, 'trading') = 'factory' THEN
+          COALESCE((SELECT SUM(fst.total_amount) FROM factory_supplier_transactions fst WHERE fst.branch_id = b.id), 0)
+          + COALESCE((SELECT SUM(fp.total_amount) FROM factory_purchases fp WHERE fp.branch_id = b.id AND fp.party_type != 'supplier'), 0)
+        ELSE (SELECT COALESCE(SUM(p.total), 0) FROM purchases p WHERE p.branch_id = b.id) END as purchases_total,
+        CASE WHEN COALESCE(b.branch_type, 'trading') = 'factory' THEN
+          COALESCE((SELECT SUM(fpb.ingots_output_weight) FROM factory_production_batches fpb WHERE fpb.branch_id = b.id), 0)
+        ELSE 0 END as factory_ingots_total
       FROM branches b
       ORDER BY b.id ASC
     `);
@@ -29,11 +38,12 @@ const getBranches = async (req, res, next) => {
 
 const addBranch = async (req, res, next) => {
   try {
-    const { name, code, address } = req.body;
+    const { name, code, address, branch_type = 'trading' } = req.body;
     if (!name || !code) return sendError(res, 'الاسم والكود مطلوبان');
+    const safeType = branch_type === 'factory' ? 'factory' : 'trading';
     const result = await pool.query(
-      `INSERT INTO branches (name, code, address, is_active) VALUES ($1, $2, $3, true) RETURNING *`,
-      [name.trim(), code.trim().toUpperCase(), address || '']
+      `INSERT INTO branches (name, code, branch_type, address, is_active) VALUES ($1, $2, $3, $4, true) RETURNING *`,
+      [name.trim(), code.trim().toUpperCase(), safeType, address || '']
     );
     return sendSuccess(res, result.rows[0], 201, 'تم إنشاء الفرع بنجاح');
   } catch (err) {
@@ -45,10 +55,11 @@ const addBranch = async (req, res, next) => {
 const updateBranch = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { name, code, address, is_active } = req.body;
+    const { name, code, address, is_active, branch_type } = req.body;
+    const safeType = branch_type === 'factory' ? 'factory' : 'trading';
     const result = await pool.query(
-      `UPDATE branches SET name=$1, code=$2, address=$3, is_active=$4 WHERE id=$5 RETURNING *`,
-      [name, code, address, is_active, id]
+      `UPDATE branches SET name=$1, code=$2, branch_type=COALESCE($3, branch_type), address=$4, is_active=$5 WHERE id=$6 RETURNING *`,
+      [name, code, branch_type ? safeType : null, address, is_active, id]
     );
     if (result.rows.length === 0) return sendError(res, 'الفرع غير موجود', 404);
     return sendSuccess(res, result.rows[0], 200, 'تم تحديث الفرع بنجاح');
@@ -155,10 +166,18 @@ const deleteUser = async (req, res, next) => {
 
 const getAdminStats = async (req, res, next) => {
   try {
-    const [branches, salesRes, purchasesRes, expensesRes, treasuryRes, customersRes] = await Promise.all([
+    const [branches, salesRes, fSalesRes, purchasesRes, fPurchasesRes, expensesRes, treasuryRes, customersRes, fCustomersRes] = await Promise.all([
       pool.query(`SELECT COUNT(*) as count FROM branches WHERE is_active=true`),
       pool.query(`SELECT COALESCE(SUM(total), 0) as total FROM sales`),
+      pool.query(`
+        SELECT COALESCE((SELECT SUM(sale_total) FROM factory_customer_transactions), 0)
+             + COALESCE((SELECT SUM(total_amount) FROM factory_sales WHERE party_type != 'customer'), 0) as total
+      `),
       pool.query(`SELECT COALESCE(SUM(total), 0) as total FROM purchases`),
+      pool.query(`
+        SELECT COALESCE((SELECT SUM(total_amount) FROM factory_supplier_transactions), 0)
+             + COALESCE((SELECT SUM(total_amount) FROM factory_purchases WHERE party_type != 'supplier'), 0) as total
+      `),
       pool.query(`SELECT COALESCE(SUM(amount), 0) as total FROM expenses`),
       // Treasury net = all treasury entries - expenses - purchases treasury_balance - pending in-transit transfers
       pool.query(`SELECT 
@@ -168,15 +187,16 @@ const getAdminStats = async (req, res, next) => {
         COALESCE((SELECT SUM(trf.amount) FROM transfers trf WHERE trf.type = 'monetary' AND trf.status = 'pending'), 0) as net
         FROM treasury t`),
       pool.query(`SELECT COUNT(*) as count FROM customers WHERE is_active=true`),
+      pool.query(`SELECT COUNT(*) as count FROM factory_customers WHERE is_active=true`),
     ]);
 
     return sendSuccess(res, {
       branches_count: parseInt(branches.rows[0].count),
-      total_sales: parseFloat(salesRes.rows[0].total),
-      total_purchases: parseFloat(purchasesRes.rows[0].total),
+      total_sales: parseFloat(salesRes.rows[0].total) + parseFloat(fSalesRes.rows[0].total),
+      total_purchases: parseFloat(purchasesRes.rows[0].total) + parseFloat(fPurchasesRes.rows[0].total),
       total_expenses: parseFloat(expensesRes.rows[0].total),
       total_treasury: parseFloat(treasuryRes.rows[0].net),
-      total_customers: parseInt(customersRes.rows[0].count),
+      total_customers: parseInt(customersRes.rows[0].count) + parseInt(fCustomersRes.rows[0].count),
     });
   } catch (err) {
     next(err);
@@ -590,6 +610,68 @@ const getBranchSummary = async (req, res, next) => {
     if (!bRes.rows.length) return sendError(res, 'الفرع غير موجود', 404);
     const branch = bRes.rows[0];
 
+    if (branch.branch_type === 'factory') {
+      const buildDate = (col) => {
+        let w = '';
+        if (dateFrom) w += ` AND ${col} >= $2`;
+        if (dateTo) w += ` AND ${col} <= $${dateFrom ? 3 : 2}`;
+        return w;
+      };
+      const fParams = [branchId, ...(dateFrom ? [dateFrom] : []), ...(dateTo ? [dateTo] : [])];
+
+      const [fCustStats, fSupStats, fExtStats, fProdStats, fDieselStats, fWagesStats, fCustBal, invStats, expStats, treasuryStats] = await Promise.all([
+        pool.query(`SELECT COUNT(*) AS count, COALESCE(SUM(sale_total), 0) AS total, COALESCE(SUM(paid_amount), 0) AS paid FROM factory_customer_transactions WHERE branch_id = $1 ${buildDate('date')}`, fParams),
+        pool.query(`SELECT COUNT(*) AS count, COALESCE(SUM(total_amount), 0) AS total, COALESCE(SUM(paid_amount), 0) AS paid FROM factory_supplier_transactions WHERE branch_id = $1 ${buildDate('date')}`, fParams),
+        pool.query(`SELECT COUNT(*) AS count, COALESCE(SUM(raw_sent_weight), 0) AS raw_sent, COALESCE(SUM(profiles_received_weight), 0) AS profiles_received, COALESCE(SUM(operation_total), 0) AS op_cost FROM factory_extrusion_transactions WHERE branch_id = $1 ${buildDate('date')}`, fParams),
+        pool.query(`SELECT COUNT(*) AS count, COALESCE(SUM(total_input_weight), 0) AS in_w, COALESCE(SUM(ingots_output_weight), 0) AS out_w FROM factory_production_batches WHERE branch_id = $1 ${buildDate('date')}`, fParams),
+        pool.query(`SELECT COALESCE(SUM(net_furnace_liters), 0) AS net_l, COALESCE(SUM(total_cost), 0) AS cost FROM factory_furnace_diesel WHERE branch_id = $1 ${buildDate('date')}`, fParams),
+        pool.query(`SELECT COALESCE(SUM(total_wage), 0) AS wage, COALESCE(SUM(advance_amount), 0) AS adv FROM factory_furnace_wages WHERE branch_id = $1 ${buildDate('date')}`, fParams),
+        pool.query(`
+          WITH bal AS (
+            SELECT fc.id, (fc.opening_balance + COALESCE(SUM(t.sale_total),0) - COALESCE(SUM(t.purchase_total),0) - COALESCE(SUM(t.paid_amount),0)) AS net
+            FROM factory_customers fc LEFT JOIN factory_customer_transactions t ON t.customer_id = fc.id
+            WHERE fc.branch_id = $1 AND fc.is_active = true GROUP BY fc.id
+          )
+          SELECT COUNT(*) AS count, COALESCE(SUM(GREATEST(0, net)), 0) AS total_debt, COALESCE(SUM(GREATEST(0, -net)), 0) AS total_credit FROM bal
+        `, [branchId]),
+        pool.query(`SELECT COUNT(*) as items_count, COALESCE(SUM(GREATEST(0, available_quantity)), 0) as total_avail_w, COALESCE(SUM(total), 0) as total_val FROM inventory WHERE branch_id = $1`, [branchId]),
+        pool.query(`SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as total FROM expenses WHERE branch_id = $1 ${buildDate('date')}`, fParams),
+        pool.query(`
+          SELECT
+            COALESCE((SELECT SUM(amount) FROM treasury WHERE branch_id = $1), 0)
+            - COALESCE((SELECT SUM(amount) FROM expenses WHERE branch_id = $1), 0)
+            - COALESCE((SELECT SUM(amount) FROM transfers WHERE from_branch_id = $1 AND type = 'monetary' AND status IN ('pending', 'completed')), 0)
+            + COALESCE((SELECT SUM(amount) FROM transfers WHERE to_branch_id = $1 AND type = 'monetary' AND status = 'completed'), 0)
+            as net_treasury
+        `, [branchId]),
+      ]);
+
+      const tSales = parseFloat(fCustStats.rows[0].total || 0);
+      const tPur = parseFloat(fSupStats.rows[0].total || 0);
+      const tExp = parseFloat(expStats.rows[0].total || 0);
+      return sendSuccess(res, {
+        branch,
+        sales: { count: parseInt(fCustStats.rows[0].count, 10), total: tSales, paid: parseFloat(fCustStats.rows[0].paid || 0), remaining: Math.max(0, tSales - parseFloat(fCustStats.rows[0].paid || 0)) },
+        purchases: { count: parseInt(fSupStats.rows[0].count, 10), total: tPur },
+        expenses: { count: parseInt(expStats.rows[0].count, 10), total: tExp },
+        treasury: { net: parseFloat(treasuryStats.rows[0].net_treasury || 0) },
+        customers: { count: parseInt(fCustBal.rows[0].count, 10), total_debt: parseFloat(fCustBal.rows[0].total_debt || 0), total_credit: parseFloat(fCustBal.rows[0].total_credit || 0) },
+        inventory: { items_count: parseInt(invStats.rows[0].items_count, 10), total_avail_weight: parseFloat(invStats.rows[0].total_avail_w || 0), total_value: parseFloat(invStats.rows[0].total_val || 0) },
+        factory_production: {
+          batches_count: parseInt(fProdStats.rows[0].count, 10),
+          total_input_weight: parseFloat(fProdStats.rows[0].in_w || 0),
+          total_ingots_output: parseFloat(fProdStats.rows[0].out_w || 0),
+          diesel_liters: parseFloat(fDieselStats.rows[0].net_l || 0),
+          diesel_cost: parseFloat(fDieselStats.rows[0].cost || 0),
+          wages_total: parseFloat(fWagesStats.rows[0].wage || 0),
+          extrusion_raw_sent: parseFloat(fExtStats.rows[0].raw_sent || 0),
+          extrusion_profiles_received: parseFloat(fExtStats.rows[0].profiles_received || 0),
+          extrusion_op_cost: parseFloat(fExtStats.rows[0].op_cost || 0),
+        },
+        net_profit_estimate: tSales - tPur - tExp,
+      });
+    }
+
     let sWhere = 'WHERE branch_id = $1';
     let pWhere = 'WHERE branch_id = $1';
     let eWhere = 'WHERE branch_id = $1';
@@ -668,6 +750,56 @@ const getBranchSummary = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
+const getBranchFactoryDetails = async (req, res, next) => {
+  try {
+    const { branchId } = req.params;
+    const { dateFrom, dateTo } = req.query;
+    const buildDate = (col) => {
+      let w = '';
+      if (dateFrom) w += ` AND ${col} >= $2`;
+      if (dateTo) w += ` AND ${col} <= $${dateFrom ? 3 : 2}`;
+      return w;
+    };
+    const fParams = [branchId, ...(dateFrom ? [dateFrom] : []), ...(dateTo ? [dateTo] : [])];
+
+    const [customers, suppliers, extrusion, batches, sales, purchases] = await Promise.all([
+      pool.query(`
+        SELECT fc.id, fc.customer_code, fc.name, fc.account_category, fc.opening_balance,
+               COALESCE(SUM(t.sale_total),0) AS total_sales, COALESCE(SUM(t.purchase_total),0) AS total_purchases, COALESCE(SUM(t.paid_amount),0) AS total_paid,
+               (fc.opening_balance + COALESCE(SUM(t.sale_total),0) - COALESCE(SUM(t.purchase_total),0) - COALESCE(SUM(t.paid_amount),0)) AS net_balance
+        FROM factory_customers fc LEFT JOIN factory_customer_transactions t ON t.customer_id = fc.id
+        WHERE fc.branch_id = $1 AND fc.is_active = true GROUP BY fc.id ORDER BY fc.name ASC
+      `, [branchId]),
+      pool.query(`
+        SELECT fs.id, fs.supplier_code, fs.name, fs.opening_balance,
+               COALESCE(SUM(t.total_amount),0) AS total_purchases, COALESCE(SUM(t.paid_amount),0) AS total_paid, COALESCE(SUM(t.adjustment_amount),0) AS total_adjustments,
+               (fs.opening_balance + COALESCE(SUM(t.total_amount),0) - COALESCE(SUM(t.paid_amount),0) - COALESCE(SUM(t.adjustment_amount),0)) AS net_balance
+        FROM factory_suppliers fs LEFT JOIN factory_supplier_transactions t ON t.supplier_id = fs.id
+        WHERE fs.branch_id = $1 AND fs.is_active = true GROUP BY fs.id ORDER BY fs.name ASC
+      `, [branchId]),
+      pool.query(`
+        SELECT es.id, es.name,
+               (es.opening_weight_balance + COALESCE(SUM(t.raw_sent_weight),0) - COALESCE(SUM(t.profiles_received_weight),0)) AS remaining_weight,
+               (es.opening_money_balance + COALESCE(SUM(t.operation_total),0) - COALESCE(SUM(t.sale_total),0) - COALESCE(SUM(t.paid_amount),0)) AS net_money_balance
+        FROM factory_extrusion_suppliers es LEFT JOIN factory_extrusion_transactions t ON t.supplier_id = es.id
+        WHERE es.branch_id = $1 AND es.is_active = true GROUP BY es.id ORDER BY es.name ASC
+      `, [branchId]),
+      pool.query(`SELECT id, batch_number, date, day_name, furnace_operator, total_input_weight, ingots_output_weight, expected_output_weight, variance_weight, actual_yield_pct FROM factory_production_batches WHERE branch_id = $1 ${buildDate('date')} ORDER BY date DESC, id DESC LIMIT 100`, fParams),
+      pool.query(`SELECT * FROM factory_sales WHERE branch_id = $1 ${buildDate('date')} ORDER BY date DESC, id DESC LIMIT 100`, fParams),
+      pool.query(`SELECT * FROM factory_purchases WHERE branch_id = $1 ${buildDate('date')} ORDER BY date DESC, id DESC LIMIT 100`, fParams),
+    ]);
+
+    return sendSuccess(res, {
+      customers: customers.rows,
+      suppliers: suppliers.rows,
+      extrusion: extrusion.rows,
+      batches: batches.rows,
+      sales: sales.rows,
+      purchases: purchases.rows,
+    });
+  } catch (err) { next(err); }
+};
+
 module.exports = {
   getBranches, addBranch, updateBranch, deleteBranch,
   getUsers, addUser, updateUser, deleteUser,
@@ -675,4 +807,5 @@ module.exports = {
   getBranchSales, getBranchTreasury, getBranchCustomers,
   getBranchPurchases, getBranchExpenses, getBranchInventory,
   getBranchColoring, getBranchCustody, getBranchTransfers, getBranchSummary,
+  getBranchFactoryDetails,
 };

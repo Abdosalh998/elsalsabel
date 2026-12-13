@@ -23,7 +23,7 @@ async function runMigrations() {
         id SERIAL PRIMARY KEY,
         username VARCHAR(50) NOT NULL UNIQUE,
         password_hash VARCHAR(255) NOT NULL,
-        role VARCHAR(20) NOT NULL CHECK (role IN ('admin', 'branch_user')),
+        role VARCHAR(20) NOT NULL CHECK (role IN ('admin', 'branch_user', 'it_support')),
         branch_id INTEGER REFERENCES branches(id) ON DELETE SET NULL,
         full_name VARCHAR(100),
         is_active BOOLEAN DEFAULT true,
@@ -666,6 +666,617 @@ async function runMigrations() {
       CREATE INDEX IF NOT EXISTS idx_stocktake_items_inventory ON stocktake_items(inventory_id);
       ALTER TABLE stocktake_items ADD COLUMN IF NOT EXISTS is_settled BOOLEAN DEFAULT false;
     `).catch((e) => { console.error('Phase 15 (Stocktaking) migration error:', e.message); });
+
+    // Phase 16: Factory Branch Type + Factory Customers Module (فرع المصنع - المرحلة الأولى: العملاء)
+    await client.query(`
+      ALTER TABLE branches ADD COLUMN IF NOT EXISTS branch_type VARCHAR(20) NOT NULL DEFAULT 'trading';
+
+      -- جدول دليل عملاء المصنع (قطاعات الإدارة + حسابات الإدارة المزدوجة)
+      CREATE TABLE IF NOT EXISTS factory_customers (
+        id               SERIAL PRIMARY KEY,
+        branch_id        INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        customer_code    VARCHAR(50),
+        name             VARCHAR(150) NOT NULL,
+        phone            VARCHAR(30) DEFAULT '',
+        address          TEXT DEFAULT '',
+        account_category VARCHAR(30) NOT NULL DEFAULT 'sections' CHECK (account_category IN ('sections', 'management', 'both')),
+        opening_balance  NUMERIC(15,2) NOT NULL DEFAULT 0,
+        notes            TEXT DEFAULT '',
+        is_active        BOOLEAN DEFAULT true,
+        created_at       TIMESTAMPTZ DEFAULT NOW(),
+        updated_at       TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_factory_customers_branch ON factory_customers(branch_id);
+      CREATE INDEX IF NOT EXISTS idx_factory_customers_name ON factory_customers(branch_id, LOWER(TRIM(name)));
+
+      -- جدول دليل المواد والأصناف المباعة/المشتراة لعملاء المصنع
+      CREATE TABLE IF NOT EXISTS factory_customer_items (
+        id            SERIAL PRIMARY KEY,
+        branch_id     INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        item_code     VARCHAR(50),
+        name          VARCHAR(150) NOT NULL,
+        unit          VARCHAR(30) DEFAULT 'كيلو',
+        default_price NUMERIC(15,2) DEFAULT 0,
+        category      VARCHAR(30) DEFAULT 'all',
+        is_active     BOOLEAN DEFAULT true,
+        created_at    TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_factory_cust_items_branch ON factory_customer_items(branch_id);
+
+      -- جدول حركة وكشف حساب عملاء المصنع (مبيعات / مشتريات مقاصة / دفعات / مرتجعات / تسويات)
+      CREATE TABLE IF NOT EXISTS factory_customer_transactions (
+        id                       SERIAL PRIMARY KEY,
+        branch_id                INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        customer_id              INTEGER NOT NULL REFERENCES factory_customers(id) ON DELETE CASCADE,
+        date                     DATE NOT NULL DEFAULT CURRENT_DATE,
+        voucher_type             VARCHAR(40) NOT NULL DEFAULT 'credit_sale',
+        account_category         VARCHAR(30) DEFAULT 'sections',
+        item_name                VARCHAR(150) DEFAULT '',
+        sale_weight              NUMERIC(15,3) DEFAULT 0,
+        sale_return_weight       NUMERIC(15,3) DEFAULT 0,
+        sale_weight_discount     NUMERIC(15,3) DEFAULT 0,
+        sale_net_weight          NUMERIC(15,3) DEFAULT 0,
+        sale_price               NUMERIC(15,2) DEFAULT 0,
+        allowed_discount         NUMERIC(15,2) DEFAULT 0,
+        sale_total               NUMERIC(15,2) DEFAULT 0,
+        purchase_weight          NUMERIC(15,3) DEFAULT 0,
+        purchase_return_weight   NUMERIC(15,3) DEFAULT 0,
+        purchase_weight_discount NUMERIC(15,3) DEFAULT 0,
+        purchase_net_weight      NUMERIC(15,3) DEFAULT 0,
+        purchase_price           NUMERIC(15,2) DEFAULT 0,
+        purchase_total           NUMERIC(15,2) DEFAULT 0,
+        paid_amount              NUMERIC(15,2) DEFAULT 0,
+        payment_channel          VARCHAR(30) DEFAULT 'cash',
+        reference_number         VARCHAR(150) DEFAULT '',
+        source_name              VARCHAR(150) DEFAULT '',
+        description              TEXT DEFAULT '',
+        notes                    TEXT DEFAULT '',
+        created_by               INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at               TIMESTAMPTZ DEFAULT NOW(),
+        updated_at               TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_fct_branch ON factory_customer_transactions(branch_id);
+      CREATE INDEX IF NOT EXISTS idx_fct_customer ON factory_customer_transactions(customer_id);
+      CREATE INDEX IF NOT EXISTS idx_fct_date ON factory_customer_transactions(branch_id, date);
+      CREATE INDEX IF NOT EXISTS idx_fct_category ON factory_customer_transactions(branch_id, account_category);
+
+      -- جدول مطابقة الكميات وفروق الأوزان للعملاء (نموذج كميات الورداني)
+      CREATE TABLE IF NOT EXISTS factory_customer_weight_matches (
+        id                   SERIAL PRIMARY KEY,
+        branch_id            INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        customer_id          INTEGER NOT NULL REFERENCES factory_customers(id) ON DELETE CASCADE,
+        date                 DATE NOT NULL DEFAULT CURRENT_DATE,
+        item_name            VARCHAR(150) NOT NULL DEFAULT '',
+        company1_name        VARCHAR(100) DEFAULT 'تندا',
+        company1_weight      NUMERIC(15,3) DEFAULT 0,
+        company2_name        VARCHAR(100) DEFAULT 'الهلال',
+        company2_weight      NUMERIC(15,3) DEFAULT 0,
+        return_weight        NUMERIC(15,3) DEFAULT 0,
+        companies_net_weight NUMERIC(15,3) GENERATED ALWAYS AS (company1_weight + company2_weight - return_weight) STORED,
+        customer_weight      NUMERIC(15,3) DEFAULT 0,
+        weight_diff          NUMERIC(15,3) GENERATED ALWAYS AS (customer_weight - (company1_weight + company2_weight - return_weight)) STORED,
+        notes                TEXT DEFAULT '',
+        created_at           TIMESTAMPTZ DEFAULT NOW(),
+        updated_at           TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_fcwm_branch ON factory_customer_weight_matches(branch_id);
+      CREATE INDEX IF NOT EXISTS idx_fcwm_customer ON factory_customer_weight_matches(customer_id);
+    `).catch((e) => { console.error('Phase 16 (Factory Customers) migration error:', e.message); });
+
+    // Phase 17: Factory Suppliers, Scales, Freight & Extrusion Module (فرع المصنع - المرحلة الثانية: الموردين والموازين)
+    await client.query(`
+      -- 1. دليل موردي الخامات
+      CREATE TABLE IF NOT EXISTS factory_suppliers (
+        id                SERIAL PRIMARY KEY,
+        branch_id         INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        supplier_code     VARCHAR(50) DEFAULT '',
+        name              VARCHAR(150) NOT NULL,
+        check_beneficiary VARCHAR(200) DEFAULT '',
+        phone             VARCHAR(30) DEFAULT '',
+        address           TEXT DEFAULT '',
+        opening_balance   NUMERIC(15,2) NOT NULL DEFAULT 0,
+        notes             TEXT DEFAULT '',
+        is_active         BOOLEAN DEFAULT true,
+        created_at        TIMESTAMPTZ DEFAULT NOW(),
+        updated_at        TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_factory_suppliers_branch ON factory_suppliers(branch_id);
+      CREATE INDEX IF NOT EXISTS idx_factory_suppliers_name ON factory_suppliers(branch_id, LOWER(TRIM(name)));
+
+      -- 2. حركة وكشف حساب موردي الخامات (ح - الموردين)
+      CREATE TABLE IF NOT EXISTS factory_supplier_transactions (
+        id                  SERIAL PRIMARY KEY,
+        branch_id           INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        supplier_id         INTEGER NOT NULL REFERENCES factory_suppliers(id) ON DELETE CASCADE,
+        date                DATE NOT NULL DEFAULT CURRENT_DATE,
+        voucher_type        VARCHAR(30) NOT NULL DEFAULT 'purchase',
+        item_name           VARCHAR(150) DEFAULT '',
+        port_weight         NUMERIC(15,3) DEFAULT 0,
+        car_shortage        NUMERIC(15,3) DEFAULT 0,
+        actual_weight       NUMERIC(15,3) DEFAULT 0,
+        salsabeel_weight    NUMERIC(15,3) DEFAULT 0,
+        return_weight       NUMERIC(15,3) DEFAULT 0,
+        discount_weight     NUMERIC(15,3) DEFAULT 0,
+        net_weight          NUMERIC(15,3) DEFAULT 0,
+        unit_price          NUMERIC(15,2) DEFAULT 0,
+        total_amount        NUMERIC(15,2) DEFAULT 0,
+        adjustment_amount   NUMERIC(15,2) DEFAULT 0,
+        paid_amount         NUMERIC(15,2) DEFAULT 0,
+        payment_method      VARCHAR(50) DEFAULT 'cash',
+        bank_name           VARCHAR(120) DEFAULT '',
+        check_number        VARCHAR(80) DEFAULT '',
+        check_due_date      DATE,
+        scale_ticket_number VARCHAR(80) DEFAULT '',
+        notes               TEXT DEFAULT '',
+        notes_2             TEXT DEFAULT '',
+        created_by          INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at          TIMESTAMPTZ DEFAULT NOW(),
+        updated_at          TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_fst_branch ON factory_supplier_transactions(branch_id);
+      CREATE INDEX IF NOT EXISTS idx_fst_supplier ON factory_supplier_transactions(supplier_id);
+      CREATE INDEX IF NOT EXISTS idx_fst_date ON factory_supplier_transactions(branch_id, date);
+
+      -- 3. دفتر موازين الموردين ومقارنة الأوزان (موازين المورين)
+      CREATE TABLE IF NOT EXISTS factory_supplier_scales (
+        id                  SERIAL PRIMARY KEY,
+        branch_id           INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        supplier_id         INTEGER REFERENCES factory_suppliers(id) ON DELETE SET NULL,
+        supplier_name       VARCHAR(150) DEFAULT '',
+        date                DATE NOT NULL DEFAULT CURRENT_DATE,
+        entry_type          VARCHAR(30) DEFAULT 'scale',
+        item_name           VARCHAR(150) DEFAULT '',
+        supplier_net_weight NUMERIC(15,3) DEFAULT 0,
+        salsabeel_weight    NUMERIC(15,3) DEFAULT 0,
+        weight_diff         NUMERIC(15,3) GENERATED ALWAYS AS (supplier_net_weight - salsabeel_weight) STORED,
+        unit_price          NUMERIC(15,2) DEFAULT 0,
+        total_amount        NUMERIC(15,2) DEFAULT 0,
+        paid_amount         NUMERIC(15,2) DEFAULT 0,
+        notes               TEXT DEFAULT '',
+        notes_2             TEXT DEFAULT '',
+        created_at          TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_fss_branch ON factory_supplier_scales(branch_id);
+      CREATE INDEX IF NOT EXISTS idx_fss_date ON factory_supplier_scales(branch_id, date);
+
+      -- 4. دفتر موازين القوالب (موازين موردين القوالب)
+      CREATE TABLE IF NOT EXISTS factory_mold_scales (
+        id                     SERIAL PRIMARY KEY,
+        branch_id              INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        date                   DATE NOT NULL DEFAULT CURRENT_DATE,
+        party_name             VARCHAR(150) DEFAULT '',
+        item_name              VARCHAR(150) NOT NULL DEFAULT 'قوالب تشغيل',
+        opening_weight         NUMERIC(15,3) DEFAULT 0,
+        from_suppliers         NUMERIC(15,3) DEFAULT 0,
+        from_factory_production NUMERIC(15,3) DEFAULT 0,
+        customer_returns       NUMERIC(15,3) DEFAULT 0,
+        issued_to_customers    NUMERIC(15,3) DEFAULT 0,
+        issued_to_production   NUMERIC(15,3) DEFAULT 0,
+        added_to_kristal       NUMERIC(15,3) DEFAULT 0,
+        notes                  TEXT DEFAULT '',
+        created_at             TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_fms_branch ON factory_mold_scales(branch_id);
+
+      -- 5. الشحنات تحت الفرز والمرتجعات (المرتجعات)
+      CREATE TABLE IF NOT EXISTS factory_pending_sorting (
+        id                  SERIAL PRIMARY KEY,
+        branch_id           INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        supplier_id         INTEGER REFERENCES factory_suppliers(id) ON DELETE SET NULL,
+        supplier_name       VARCHAR(150) NOT NULL DEFAULT '',
+        date                DATE NOT NULL DEFAULT CURRENT_DATE,
+        scale_ticket_number VARCHAR(80) DEFAULT '',
+        item_name           VARCHAR(150) NOT NULL DEFAULT '',
+        total_weight        NUMERIC(15,3) DEFAULT 0,
+        return_weight       NUMERIC(15,3) DEFAULT 0,
+        status              VARCHAR(30) DEFAULT 'pending_sorting' CHECK (status IN ('pending_sorting', 'sorted')),
+        sorting_notes       TEXT DEFAULT '',
+        notes               TEXT DEFAULT '',
+        created_at          TIMESTAMPTZ DEFAULT NOW(),
+        updated_at          TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_fps_branch ON factory_pending_sorting(branch_id);
+
+      -- 6. حركة نولون السيارات
+      CREATE TABLE IF NOT EXISTS factory_car_freights (
+        id               SERIAL PRIMARY KEY,
+        branch_id        INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        date             DATE NOT NULL DEFAULT CURRENT_DATE,
+        supplier_id      INTEGER REFERENCES factory_suppliers(id) ON DELETE SET NULL,
+        supplier_name    VARCHAR(150) NOT NULL DEFAULT '',
+        material_source  VARCHAR(150) DEFAULT '',
+        weight_qty       NUMERIC(15,3) DEFAULT 0,
+        cars_count       INTEGER DEFAULT 1,
+        freight_per_car  NUMERIC(15,2) DEFAULT 0,
+        total_freight    NUMERIC(15,2) GENERATED ALWAYS AS (cars_count * freight_per_car) STORED,
+        deposit_amount   NUMERIC(15,2) DEFAULT 0,
+        remaining_amount NUMERIC(15,2) GENERATED ALWAYS AS ((cars_count * freight_per_car) - deposit_amount) STORED,
+        paid_amount      NUMERIC(15,2) DEFAULT 0,
+        payment_source   VARCHAR(150) DEFAULT '',
+        notes            TEXT DEFAULT '',
+        created_at       TIMESTAMPTZ DEFAULT NOW(),
+        updated_at       TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_fcf_branch ON factory_car_freights(branch_id);
+
+      -- 7. دليل مصانع تشغيل القطاعات (تندا، محمد طلعت/الأخوة، الهلال، مصر الإمارات)
+      CREATE TABLE IF NOT EXISTS factory_extrusion_suppliers (
+        id                     SERIAL PRIMARY KEY,
+        branch_id              INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        supplier_code          VARCHAR(50) DEFAULT '',
+        name                   VARCHAR(150) NOT NULL,
+        phone                  VARCHAR(30) DEFAULT '',
+        address                TEXT DEFAULT '',
+        opening_weight_balance NUMERIC(15,3) NOT NULL DEFAULT 0,
+        opening_money_balance  NUMERIC(15,2) NOT NULL DEFAULT 0,
+        has_sales_mode         BOOLEAN DEFAULT false,
+        notes                  TEXT DEFAULT '',
+        is_active              BOOLEAN DEFAULT true,
+        created_at             TIMESTAMPTZ DEFAULT NOW(),
+        updated_at             TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_fes_branch ON factory_extrusion_suppliers(branch_id);
+
+      -- 8. حركة وكشف حساب تشغيل القطاعات
+      CREATE TABLE IF NOT EXISTS factory_extrusion_transactions (
+        id                       SERIAL PRIMARY KEY,
+        branch_id                INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        supplier_id              INTEGER NOT NULL REFERENCES factory_extrusion_suppliers(id) ON DELETE CASCADE,
+        date                     DATE NOT NULL DEFAULT CURRENT_DATE,
+        movement_type            VARCHAR(30) NOT NULL DEFAULT 'raw_sent',
+        item_name                VARCHAR(150) DEFAULT '',
+        raw_sent_weight          NUMERIC(15,3) DEFAULT 0,
+        salsabeel_weight         NUMERIC(15,3) DEFAULT 0,
+        profiles_received_weight NUMERIC(15,3) DEFAULT 0,
+        operation_price          NUMERIC(15,2) DEFAULT 0,
+        operation_total          NUMERIC(15,2) DEFAULT 0,
+        sale_weight              NUMERIC(15,3) DEFAULT 0,
+        sale_price               NUMERIC(15,2) DEFAULT 0,
+        sale_total               NUMERIC(15,2) DEFAULT 0,
+        paid_amount              NUMERIC(15,2) DEFAULT 0,
+        payment_channel          VARCHAR(40) DEFAULT 'cash',
+        reference_number         VARCHAR(150) DEFAULT '',
+        directed_to              VARCHAR(150) DEFAULT '',
+        notes                    TEXT DEFAULT '',
+        created_by               INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at               TIMESTAMPTZ DEFAULT NOW(),
+        updated_at               TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_fet_branch ON factory_extrusion_transactions(branch_id);
+      CREATE INDEX IF NOT EXISTS idx_fet_supplier ON factory_extrusion_transactions(supplier_id);
+      CREATE INDEX IF NOT EXISTS idx_fet_date ON factory_extrusion_transactions(branch_id, date);
+    `).catch((e) => { console.error('Phase 17 (Factory Suppliers & Scales) migration error:', e.message); });
+
+    // Phase 18: Factory Branch Phase 3 — Production (حساب تشغيل القوالب، صالة الأفران، الأجور، السولار)
+    await client.query(`
+      -- 1. دليل خامات التشغيل ورصيد أرضية الأفران
+      CREATE TABLE IF NOT EXISTS factory_production_materials (
+        id            SERIAL PRIMARY KEY,
+        branch_id     INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        name          VARCHAR(150) NOT NULL,
+        sort_order    INTEGER DEFAULT 0,
+        floor_balance NUMERIC(15,3) DEFAULT 0,
+        notes         TEXT DEFAULT '',
+        is_active     BOOLEAN DEFAULT true,
+        created_at    TIMESTAMPTZ DEFAULT NOW(),
+        updated_at    TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE (branch_id, name)
+      );
+      CREATE INDEX IF NOT EXISTS idx_fpm_branch ON factory_production_materials(branch_id);
+
+      -- 2. سجل التشغيلات (حساب تشغيل القوالب)
+      CREATE TABLE IF NOT EXISTS factory_production_batches (
+        id                      SERIAL PRIMARY KEY,
+        branch_id               INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        batch_number            VARCHAR(40) NOT NULL DEFAULT '',
+        date                    DATE NOT NULL DEFAULT CURRENT_DATE,
+        day_name                VARCHAR(40) DEFAULT '',
+        furnace_operator        VARCHAR(150) DEFAULT '',
+        start_time              VARCHAR(40) DEFAULT '',
+        end_time                VARCHAR(40) DEFAULT '',
+        total_input_weight      NUMERIC(15,3) DEFAULT 0,
+        ingots_output_weight    NUMERIC(15,3) DEFAULT 0,
+        expected_output_weight  NUMERIC(15,3) DEFAULT 0,
+        variance_weight         NUMERIC(15,3) DEFAULT 0,
+        actual_yield_pct        NUMERIC(8,3) DEFAULT 0,
+        analysis_note           VARCHAR(200) DEFAULT '',
+        notes                   TEXT DEFAULT '',
+        created_by              INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at              TIMESTAMPTZ DEFAULT NOW(),
+        updated_at              TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_fpb_branch ON factory_production_batches(branch_id);
+      CREATE INDEX IF NOT EXISTS idx_fpb_date ON factory_production_batches(branch_id, date);
+
+      -- 3. تفاصيل مدخلات ونسب استخلاص كل تشغيلة (بدون نسب افتراضية إجبارية)
+      CREATE TABLE IF NOT EXISTS factory_production_batch_items (
+        id                      SERIAL PRIMARY KEY,
+        branch_id               INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        batch_id                INTEGER NOT NULL REFERENCES factory_production_batches(id) ON DELETE CASCADE,
+        material_name           VARCHAR(150) NOT NULL,
+        received_weight         NUMERIC(15,3) DEFAULT 0,
+        returned_weight         NUMERIC(15,3) DEFAULT 0,
+        net_input_weight        NUMERIC(15,3) DEFAULT 0,
+        yield_ratio             NUMERIC(8,4) DEFAULT NULL,
+        expected_output_weight  NUMERIC(15,3) DEFAULT 0,
+        notes                   TEXT DEFAULT ''
+      );
+      CREATE INDEX IF NOT EXISTS idx_fpbi_batch ON factory_production_batch_items(batch_id);
+      CREATE INDEX IF NOT EXISTS idx_fpbi_branch ON factory_production_batch_items(branch_id);
+
+      -- 4. حركة صالة الأفران والمرتجعات ويوميات الأفران (تفاصيل + يومية الفرن)
+      CREATE TABLE IF NOT EXISTS factory_furnace_floor_logs (
+        id              SERIAL PRIMARY KEY,
+        branch_id       INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        date            DATE NOT NULL DEFAULT CURRENT_DATE,
+        batch_number    VARCHAR(40) DEFAULT '',
+        furnace_name    VARCHAR(120) DEFAULT '',
+        log_type        VARCHAR(30) NOT NULL DEFAULT 'entry',
+        materials_json  JSONB DEFAULT '{}'::jsonb,
+        total_weight    NUMERIC(15,3) DEFAULT 0,
+        ingots_count    NUMERIC(15,3) DEFAULT 0,
+        notes           TEXT DEFAULT '',
+        created_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at      TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_fffl_branch ON factory_furnace_floor_logs(branch_id);
+      CREATE INDEX IF NOT EXISTS idx_fffl_date ON factory_furnace_floor_logs(branch_id, date);
+
+      -- 5. أجور ومرتبات عمال الأفران والسلف
+      CREATE TABLE IF NOT EXISTS factory_furnace_wages (
+        id                   SERIAL PRIMARY KEY,
+        branch_id            INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        period_title         VARCHAR(200) DEFAULT '',
+        furnace_name         VARCHAR(150) DEFAULT '',
+        date                 DATE DEFAULT NULL,
+        day_name             VARCHAR(40) DEFAULT '',
+        batch_number         VARCHAR(40) DEFAULT '',
+        row_type             VARCHAR(30) DEFAULT 'production',
+        production_qty       NUMERIC(15,3) DEFAULT 0,
+        unit_rate            NUMERIC(12,4) DEFAULT 0,
+        bazzaz_qty           NUMERIC(15,3) DEFAULT 0,
+        bazzaz_ratio         NUMERIC(8,4) DEFAULT 0,
+        bazzaz_metal_qty     NUMERIC(15,3) DEFAULT 0,
+        net_ingots_qty       NUMERIC(15,3) DEFAULT 0,
+        bazzaz_labor_cost    NUMERIC(15,2) DEFAULT 0,
+        material_labor_cost  NUMERIC(15,2) DEFAULT 0,
+        total_wage           NUMERIC(15,2) DEFAULT 0,
+        advance_amount       NUMERIC(15,2) DEFAULT 0,
+        advance_hossam       NUMERIC(15,2) DEFAULT 0,
+        advance_ahmed        NUMERIC(15,2) DEFAULT 0,
+        net_due              NUMERIC(15,2) DEFAULT 0,
+        notes                TEXT DEFAULT '',
+        created_by           INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at           TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_ffw_branch ON factory_furnace_wages(branch_id);
+
+      -- 6. استهلاك السولار / الجاز للأفران والكلارك
+      CREATE TABLE IF NOT EXISTS factory_furnace_diesel (
+        id                 SERIAL PRIMARY KEY,
+        branch_id          INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        date               DATE NOT NULL DEFAULT CURRENT_DATE,
+        total_liters       NUMERIC(15,3) DEFAULT 0,
+        clark_cars_liters  NUMERIC(15,3) DEFAULT 0,
+        net_furnace_liters NUMERIC(15,3) DEFAULT 0,
+        unit_price         NUMERIC(12,2) DEFAULT 0,
+        total_cost         NUMERIC(15,2) DEFAULT 0,
+        notes              TEXT DEFAULT '',
+        created_by         INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at         TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_ffd_branch ON factory_furnace_diesel(branch_id);
+      CREATE INDEX IF NOT EXISTS idx_ffd_date ON factory_furnace_diesel(branch_id, date);
+    `).catch((e) => { console.error('Phase 18 (Factory Production) migration error:', e.message); });
+
+    // Phase 19: Factory Branch Phase 4 — Optional Treasury & Expense Sync Tracking + Inventory Category
+    await client.query(`
+      ALTER TABLE factory_customer_transactions ADD COLUMN IF NOT EXISTS synced_to_treasury BOOLEAN DEFAULT false;
+      ALTER TABLE factory_customer_transactions ADD COLUMN IF NOT EXISTS treasury_id INTEGER REFERENCES treasury(id) ON DELETE SET NULL;
+
+      ALTER TABLE factory_supplier_transactions ADD COLUMN IF NOT EXISTS synced_to_expense BOOLEAN DEFAULT false;
+      ALTER TABLE factory_supplier_transactions ADD COLUMN IF NOT EXISTS expense_id INTEGER REFERENCES expenses(id) ON DELETE SET NULL;
+
+      ALTER TABLE factory_car_freights ADD COLUMN IF NOT EXISTS synced_to_expense BOOLEAN DEFAULT false;
+      ALTER TABLE factory_car_freights ADD COLUMN IF NOT EXISTS expense_id INTEGER REFERENCES expenses(id) ON DELETE SET NULL;
+
+      ALTER TABLE factory_extrusion_transactions ADD COLUMN IF NOT EXISTS synced_to_expense BOOLEAN DEFAULT false;
+      ALTER TABLE factory_extrusion_transactions ADD COLUMN IF NOT EXISTS expense_id INTEGER REFERENCES expenses(id) ON DELETE SET NULL;
+
+      ALTER TABLE factory_furnace_wages ADD COLUMN IF NOT EXISTS synced_to_expense BOOLEAN DEFAULT false;
+      ALTER TABLE factory_furnace_wages ADD COLUMN IF NOT EXISTS expense_id INTEGER REFERENCES expenses(id) ON DELETE SET NULL;
+
+      ALTER TABLE factory_furnace_diesel ADD COLUMN IF NOT EXISTS synced_to_expense BOOLEAN DEFAULT false;
+      ALTER TABLE factory_furnace_diesel ADD COLUMN IF NOT EXISTS expense_id INTEGER REFERENCES expenses(id) ON DELETE SET NULL;
+    `).catch((e) => { console.error('Phase 19 (Factory Phase 4 Sync) migration error:', e.message); });
+
+    // Phase 20: Factory Commerce (Sales, Purchases, Warehouse Item Movements, Production Stock Sync)
+    await client.query(`
+      ALTER TABLE factory_production_batches ADD COLUMN IF NOT EXISTS synced_to_inventory BOOLEAN DEFAULT false;
+
+      -- 1. فواتير مبيعات المصنع (تؤثر على المخزن + كشف حساب العميل أو المورد + الخزينة اختيارياً)
+      CREATE TABLE IF NOT EXISTS factory_sales (
+        id                SERIAL PRIMARY KEY,
+        branch_id         INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        invoice_number    VARCHAR(50) NOT NULL,
+        date              DATE NOT NULL DEFAULT CURRENT_DATE,
+        party_type        VARCHAR(20) NOT NULL DEFAULT 'customer', -- 'customer' | 'supplier' | 'extrusion'
+        party_id          INTEGER NOT NULL,
+        party_name        VARCHAR(200) NOT NULL,
+        inventory_id      INTEGER REFERENCES inventory(id) ON DELETE SET NULL,
+        item_name         VARCHAR(150) NOT NULL,
+        company           VARCHAR(150) DEFAULT '',
+        gross_weight      NUMERIC(15,3) DEFAULT 0,
+        return_weight     NUMERIC(15,3) DEFAULT 0,
+        discount_weight   NUMERIC(15,3) DEFAULT 0,
+        net_weight        NUMERIC(15,3) NOT NULL DEFAULT 0,
+        unit_price        NUMERIC(15,2) DEFAULT 0,
+        allowed_discount  NUMERIC(15,2) DEFAULT 0,
+        total_amount      NUMERIC(15,2) DEFAULT 0,
+        paid_amount       NUMERIC(15,2) DEFAULT 0,
+        payment_channel   VARCHAR(40) DEFAULT 'cash',
+        reference_number  VARCHAR(150) DEFAULT '',
+        notes             TEXT DEFAULT '',
+        linked_tx_type    VARCHAR(30) DEFAULT '',
+        linked_tx_id      INTEGER DEFAULT NULL,
+        synced_to_treasury BOOLEAN DEFAULT false,
+        treasury_id       INTEGER REFERENCES treasury(id) ON DELETE SET NULL,
+        created_by        INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at        TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_fsales_branch ON factory_sales(branch_id);
+      CREATE INDEX IF NOT EXISTS idx_fsales_date ON factory_sales(branch_id, date);
+
+      -- 2. فواتير مشتريات المصنع (تؤثر على المخزن + كشف حساب المورد أو العميل + المصروفات/الخزينة اختيارياً)
+      CREATE TABLE IF NOT EXISTS factory_purchases (
+        id                SERIAL PRIMARY KEY,
+        branch_id         INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        invoice_number    VARCHAR(50) NOT NULL,
+        date              DATE NOT NULL DEFAULT CURRENT_DATE,
+        party_type        VARCHAR(20) NOT NULL DEFAULT 'supplier', -- 'supplier' | 'customer' | 'extrusion'
+        party_id          INTEGER NOT NULL,
+        party_name        VARCHAR(200) NOT NULL,
+        inventory_id      INTEGER REFERENCES inventory(id) ON DELETE SET NULL,
+        item_name         VARCHAR(150) NOT NULL,
+        company           VARCHAR(150) DEFAULT '',
+        port_weight       NUMERIC(15,3) DEFAULT 0,
+        car_shortage      NUMERIC(15,3) DEFAULT 0,
+        actual_weight     NUMERIC(15,3) DEFAULT 0,
+        return_weight     NUMERIC(15,3) DEFAULT 0,
+        discount_weight   NUMERIC(15,3) DEFAULT 0,
+        net_weight        NUMERIC(15,3) NOT NULL DEFAULT 0,
+        unit_price        NUMERIC(15,2) DEFAULT 0,
+        total_amount      NUMERIC(15,2) DEFAULT 0,
+        paid_amount       NUMERIC(15,2) DEFAULT 0,
+        payment_method    VARCHAR(40) DEFAULT 'cash',
+        bank_name         VARCHAR(120) DEFAULT '',
+        check_number      VARCHAR(100) DEFAULT '',
+        check_due_date    DATE DEFAULT NULL,
+        notes             TEXT DEFAULT '',
+        linked_tx_type    VARCHAR(30) DEFAULT '',
+        linked_tx_id      INTEGER DEFAULT NULL,
+        synced_to_expense BOOLEAN DEFAULT false,
+        expense_id        INTEGER REFERENCES expenses(id) ON DELETE SET NULL,
+        created_by        INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at        TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_fpur_branch ON factory_purchases(branch_id);
+      CREATE INDEX IF NOT EXISTS idx_fpur_date ON factory_purchases(branch_id, date);
+
+      -- 3. سجل حركات أصناف مخزن المصنع (شراء، بيع، ترحيل بين الأصناف، استهلاك/إنتاج الأفران)
+      CREATE TABLE IF NOT EXISTS factory_inventory_movements (
+        id             SERIAL PRIMARY KEY,
+        branch_id      INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        date           DATE NOT NULL DEFAULT CURRENT_DATE,
+        inventory_id   INTEGER REFERENCES inventory(id) ON DELETE CASCADE,
+        item_name      VARCHAR(150) NOT NULL,
+        movement_type  VARCHAR(40) NOT NULL,
+        weight_delta   NUMERIC(15,3) NOT NULL DEFAULT 0,
+        reference_type VARCHAR(40) DEFAULT '',
+        reference_id   INTEGER DEFAULT NULL,
+        party_label    VARCHAR(220) DEFAULT '',
+        notes          TEXT DEFAULT '',
+        created_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at     TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_fim_branch ON factory_inventory_movements(branch_id);
+      CREATE INDEX IF NOT EXISTS idx_fim_inv ON factory_inventory_movements(inventory_id);
+    `).catch((e) => { console.error('Phase 20 (Factory Commerce) migration error:', e.message); });
+
+    // Phase 21: IT Support Ticket System & Mandatory Announcements (نظام الدعم الفني وتذاكر الـ IT)
+    await client.query(`
+      ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'branch_user', 'it_support'));
+
+      CREATE TABLE IF NOT EXISTS support_tickets (
+        id              SERIAL PRIMARY KEY,
+        ticket_number   VARCHAR(30) NOT NULL UNIQUE,
+        branch_id       INTEGER REFERENCES branches(id) ON DELETE SET NULL,
+        user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title           VARCHAR(255) NOT NULL,
+        category        VARCHAR(60) NOT NULL DEFAULT 'technical',
+        module_name     VARCHAR(100) DEFAULT '',
+        priority        VARCHAR(20) NOT NULL DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high', 'urgent')),
+        description     TEXT NOT NULL,
+        screenshot_data TEXT,
+        status          VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved', 'closed')),
+        resolved_at     TIMESTAMPTZ,
+        created_at      TIMESTAMPTZ DEFAULT NOW(),
+        updated_at      TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_st_branch ON support_tickets(branch_id);
+      CREATE INDEX IF NOT EXISTS idx_st_status ON support_tickets(status);
+
+      CREATE TABLE IF NOT EXISTS support_ticket_replies (
+        id              SERIAL PRIMARY KEY,
+        ticket_id       INTEGER NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+        user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        sender_role     VARCHAR(20) NOT NULL,
+        message         TEXT NOT NULL,
+        screenshot_data TEXT,
+        created_at      TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_str_ticket ON support_ticket_replies(ticket_id);
+
+      CREATE TABLE IF NOT EXISTS it_announcements (
+        id               SERIAL PRIMARY KEY,
+        title            VARCHAR(255) NOT NULL,
+        message          TEXT NOT NULL,
+        priority         VARCHAR(20) NOT NULL DEFAULT 'info' CHECK (priority IN ('info', 'warning', 'urgent')),
+        target_scope     VARCHAR(30) NOT NULL DEFAULT 'branches' CHECK (target_scope IN ('all', 'branches', 'branch', 'admin')),
+        target_branch_id INTEGER REFERENCES branches(id) ON DELETE CASCADE,
+        include_admin    BOOLEAN DEFAULT false,
+        created_by       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        is_active        BOOLEAN DEFAULT true,
+        created_at       TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS it_announcement_acks (
+        id              SERIAL PRIMARY KEY,
+        announcement_id INTEGER NOT NULL REFERENCES it_announcements(id) ON DELETE CASCADE,
+        user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        branch_id       INTEGER REFERENCES branches(id) ON DELETE SET NULL,
+        acknowledged_at TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE (announcement_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_iaa_ann ON it_announcement_acks(announcement_id);
+    `).catch((e) => { console.error('Phase 21 (IT Support) migration error:', e.message); });
+
+    // Phase 22: Factory Commerce Return Offsets & IT Support Paid Service Controls
+    await client.query(`
+      ALTER TABLE factory_sales
+        ADD COLUMN IF NOT EXISTS offset_return_inventory_id INTEGER REFERENCES inventory(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS offset_return_item VARCHAR(150) DEFAULT '',
+        ADD COLUMN IF NOT EXISTS offset_return_weight NUMERIC(15,3) DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS offset_return_price NUMERIC(15,2) DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS offset_return_amount NUMERIC(15,2) DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS apply_return_offset BOOLEAN DEFAULT false,
+        ADD COLUMN IF NOT EXISTS offset_tx_type VARCHAR(30) DEFAULT '',
+        ADD COLUMN IF NOT EXISTS offset_tx_id INTEGER DEFAULT NULL;
+
+      ALTER TABLE factory_purchases
+        ADD COLUMN IF NOT EXISTS offset_return_inventory_id INTEGER REFERENCES inventory(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS offset_return_item VARCHAR(150) DEFAULT '',
+        ADD COLUMN IF NOT EXISTS offset_return_weight NUMERIC(15,3) DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS offset_return_price NUMERIC(15,2) DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS offset_return_amount NUMERIC(15,2) DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS apply_return_offset BOOLEAN DEFAULT false,
+        ADD COLUMN IF NOT EXISTS offset_tx_type VARCHAR(30) DEFAULT '',
+        ADD COLUMN IF NOT EXISTS offset_tx_id INTEGER DEFAULT NULL;
+
+      CREATE TABLE IF NOT EXISTS support_service_settings (
+        id               SERIAL PRIMARY KEY,
+        scope_key        VARCHAR(50) NOT NULL UNIQUE,
+        mode             VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (mode IN ('inherit', 'active', 'locked', 'hidden')),
+        disabled_message TEXT NOT NULL DEFAULT 'خدمة الدعم الفني مدفوعة وغير مفعلة حالياً لهذا الحساب. يرجى التواصل مع فريق الدعم الفني (IT) للتفعيل.',
+        updated_by       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        updated_at       TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      INSERT INTO support_service_settings (scope_key, mode, disabled_message)
+      VALUES ('global', 'active', 'خدمة الدعم الفني مدفوعة وغير مفعلة حالياً لهذا الحساب. يرجى التواصل مع فريق الدعم الفني (IT) للتفعيل.')
+      ON CONFLICT (scope_key) DO NOTHING;
+    `).catch((e) => { console.error('Phase 22 migration error:', e.message); });
 
     console.log('✅ Migrations completed successfully.');
   } catch (err) {

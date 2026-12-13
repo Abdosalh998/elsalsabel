@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { adminService } from '../../services/admin.service';
 import ReportsPage from '../branch/ReportsPage';
+import FactoryReportsPage from '../factory/FactoryReportsPage';
 import { format, startOfWeek, startOfMonth, subMonths, endOfMonth, startOfYear } from 'date-fns';
 import {
   FileBarChart2, Building2, Calendar, TrendingUp, ShoppingCart,
@@ -449,7 +450,11 @@ const AdminReportsPage = () => {
         </div>
       ) : (
         /* ======================== SINGLE BRANCH REPORTS DASHBOARD ======================== */
-        <ReportsPage branchIdOverride={selectedBranchId} key={selectedBranchId} />
+        branches.find((b) => String(b.id) === String(selectedBranchId))?.branch_type === 'factory' ? (
+          <FactoryReportsPage branchIdOverride={selectedBranchId} key={selectedBranchId} />
+        ) : (
+          <ReportsPage branchIdOverride={selectedBranchId} key={selectedBranchId} />
+        )
       )}
     </div>
   );

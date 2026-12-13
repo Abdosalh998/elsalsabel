@@ -683,7 +683,7 @@
     display: none !important;
   }
   
-  body * {
+  body:has(.datatable-card) * {
     visibility: hidden;
   }
   

@@ -15,7 +15,7 @@ const AdminBranches = () => {
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(null);
-  const [form, setForm] = useState({ name: '', code: '', address: '', is_active: true });
+  const [form, setForm] = useState({ name: '', code: '', address: '', branch_type: 'trading', is_active: true });
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
 
@@ -76,12 +76,12 @@ const AdminBranches = () => {
   }, [branches, search, statusFilter, sortBy]);
 
   const openAdd = () => {
-    setForm({ name: '', code: '', address: '', is_active: true });
+    setForm({ name: '', code: '', address: '', branch_type: 'trading', is_active: true });
     setModal({ mode: 'add' });
   };
 
   const openEdit = (b) => {
-    setForm({ name: b.name, code: b.code, address: b.address || '', is_active: b.is_active });
+    setForm({ name: b.name, code: b.code, address: b.address || '', branch_type: b.branch_type || 'trading', is_active: b.is_active });
     setModal({ mode: 'edit', id: b.id });
   };
 
@@ -340,6 +340,18 @@ const AdminBranches = () => {
                           {branch.is_active ? <CheckCircle size={10} /> : <XCircle size={10} />}
                           {branch.is_active ? 'نشط' : 'موقوف'}
                         </span>
+                        <span
+                          style={{
+                            background: branch.branch_type === 'factory' ? 'rgba(124,58,237,0.12)' : 'rgba(2,132,199,0.1)',
+                            color: branch.branch_type === 'factory' ? '#7c3aed' : '#0284c7',
+                            borderRadius: '4px',
+                            padding: '2px 6px',
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                          }}
+                        >
+                          {branch.branch_type === 'factory' ? 'مصنع / إدارة' : 'فرع تجاري'}
+                        </span>
                       </div>
                       <div style={{ color: 'var(--text-muted)', fontSize: '0.78rem', marginTop: 2 }}>
                         كود: <strong>{branch.code}</strong> · {branch.user_count} مستخدم
@@ -448,6 +460,18 @@ const AdminBranches = () => {
                   />
                 </div>
               ))}
+
+              <div className="form-group" style={{ marginBottom: 14 }}>
+                <label className="form-label">نوع الفرع</label>
+                <select
+                  className="form-input"
+                  value={form.branch_type || 'trading'}
+                  onChange={e => setForm({ ...form, branch_type: e.target.value })}
+                >
+                  <option value="trading">فرع تجاري / مبيعات</option>
+                  <option value="factory">فرع مصنع / إدارة</option>
+                </select>
+              </div>
               
               {modal.mode === 'edit' && (
                 <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: 10 }}>

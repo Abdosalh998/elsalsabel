@@ -267,26 +267,35 @@ const updateInventory = async (req, res, next) => {
 
     // Fetch existing record
     const existing = await pool.query(
-      `SELECT issued_quantity FROM inventory WHERE id = $1 AND branch_id = $2`,
+      `SELECT issued_quantity, issued_rolls FROM inventory WHERE id = $1 AND branch_id = $2`,
       [id, branch_id]
     );
     if (existing.rows.length === 0) return sendError(res, 'المنتج غير موجود', 404);
 
-    const issuedQty = Number(existing.rows[0].issued_quantity);
+    const issuedQty = Number(existing.rows[0].issued_quantity || 0);
+    const issuedRolls = Number(existing.rows[0].issued_rolls || 0);
     const newCount = Number(count) || 0;
+    const newWeight = Number(weight_quantity) || 0;
 
-    // Validate count not less than already issued
-    if (newCount < issuedQty) {
+    // Validate count not less than already issued rolls (when roll-tracked)
+    if (newCount > 0 && newCount < issuedRolls) {
       return sendError(
         res,
-        `لا يمكن تعديل عدد اللفات إلى ${newCount} لأن ${issuedQty} لفة تم بيعها بالفعل`,
+        `لا يمكن تعديل عدد اللفات إلى ${newCount} لأن ${issuedRolls} لفة تم صرفها بالفعل`,
+        400
+      );
+    }
+    if (newWeight < issuedQty) {
+      return sendError(
+        res,
+        `لا يمكن تعديل الوزن إلى ${newWeight} كجم لأن ${issuedQty} كجم تم صرفها بالفعل`,
         400
       );
     }
 
     const effectiveRollPrice = Number(roll_price) || 0;
     const effectivePricePerKg = Number(price_per_kg) || 0;
-    const total = newCount * effectiveRollPrice;
+    const total = newCount > 0 ? newCount * effectiveRollPrice : newWeight * effectivePricePerKg;
 
     let updateSectionSql = '';
     const updateParams = [date, company, product, weight_quantity, count, effectiveRollPrice, effectivePricePerKg, total, notes, image_url, scale_ticket_image];

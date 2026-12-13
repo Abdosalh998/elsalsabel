@@ -77,7 +77,14 @@ const AdminDashboard = () => {
                         <Building2 size={20} color="#fff" />
                       </div>
                       <div>
-                        <div style={{ color: 'var(--text-primary)', fontWeight: 700, fontSize: '1.1rem' }}>{branch.name}</div>
+                        <div style={{ color: 'var(--text-primary)', fontWeight: 700, fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          {branch.name}
+                          {branch.branch_type === 'factory' && (
+                            <span style={{ fontSize: '0.7rem', background: '#FEF3C7', color: '#B45309', padding: '2px 8px', borderRadius: 99, fontWeight: 700 }}>
+                              مصنع إنتاج
+                            </span>
+                          )}
+                        </div>
                         <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>كود: {branch.code}</div>
                       </div>
                     </div>

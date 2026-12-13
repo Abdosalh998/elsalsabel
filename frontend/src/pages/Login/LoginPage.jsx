@@ -16,7 +16,8 @@ const LoginPage = () => {
 
   // Redirect if already logged in
   if (user) {
-    return <Navigate to={user.role === 'admin' ? '/admin' : '/branch'} replace />;
+    const dest = user.role === 'admin' ? '/admin' : user.role === 'it_support' ? '/it' : '/branch';
+    return <Navigate to={dest} replace />;
   }
 
   const handleChange = (e) => {
@@ -39,6 +40,8 @@ const LoginPage = () => {
       toast.success(`مرحباً، ${loggedUser.full_name || loggedUser.username}!`);
       if (loggedUser.role === 'admin') {
         navigate('/admin', { replace: true });
+      } else if (loggedUser.role === 'it_support') {
+        navigate('/it', { replace: true });
       } else {
         navigate('/branch', { replace: true });
       }

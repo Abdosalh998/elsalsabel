@@ -22,7 +22,8 @@ const ProtectedRoute = ({ children, roles }) => {
   }
 
   if (roles && !roles.includes(user.role)) {
-    return <Navigate to={user.role === 'admin' ? '/admin' : '/branch'} replace />;
+    const fallback = user.role === 'admin' ? '/admin' : user.role === 'it_support' ? '/it' : '/branch';
+    return <Navigate to={fallback} replace />;
   }
 
   return children;

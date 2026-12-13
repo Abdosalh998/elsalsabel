@@ -4,8 +4,8 @@ import { authService } from '../services/auth.service';
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser]       = useState(null);
-  const [token, setToken]     = useState(() => localStorage.getItem('samh_token'));
+  const [user, setUser] = useState(null);
+  const [token, setToken] = useState(() => localStorage.getItem('samh_token'));
   const [loading, setLoading] = useState(true);
 
   // Restore session on mount
@@ -43,11 +43,12 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   }, []);
 
-  const isAdmin       = user?.role === 'admin';
-  const isBranchUser  = user?.role === 'branch_user';
+  const isAdmin = user?.role === 'admin';
+  const isBranchUser = user?.role === 'branch_user';
+  const isITSupport = user?.role === 'it_support';
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, logout, isAdmin, isBranchUser }}>
+    <AuthContext.Provider value={{ user, token, loading, login, logout, isAdmin, isBranchUser, isITSupport }}>
       {children}
     </AuthContext.Provider>
   );

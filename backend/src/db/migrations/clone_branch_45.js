@@ -5,17 +5,17 @@ const pool = require('../../config/db');
 async function cloneBranch() {
   const client = await pool.connect();
   try {
-    console.log('🚀 Starting clone of branch 1 (فرع 45) to فرع 45 -2...');
+    console.log('🚀 Starting clone of branch 1 (الفؤاد) to الفتح...');
     await client.query('BEGIN');
 
     const OLD_BRANCH_ID = 1;
 
     // 1. Check or create new branch
     let newBranchId;
-    const branchRes = await client.query('SELECT * FROM branches WHERE name = $1', ['فرع 45 -2']);
+    const branchRes = await client.query('SELECT * FROM branches WHERE code = $1 OR name = $2', ['BRANCH_45_2', 'الفتح']);
     if (branchRes.rows.length > 0) {
       newBranchId = branchRes.rows[0].id;
-      console.log(`Branch 'فرع 45 -2' already exists with ID: ${newBranchId}.`);
+      console.log(`Branch 'الفتح' already exists with ID: ${newBranchId}.`);
     } else {
       const oldBranchRes = await client.query('SELECT * FROM branches WHERE id = $1', [OLD_BRANCH_ID]);
       const oldB = oldBranchRes.rows[0];
@@ -23,10 +23,10 @@ async function cloneBranch() {
         `INSERT INTO branches (name, code, address, phone, is_active, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
          RETURNING id`,
-        ['فرع 45 -2', 'BRANCH_45_2', oldB ? oldB.address : '', oldB ? oldB.phone : '', true]
+        ['الفتح', 'BRANCH_45_2', oldB ? oldB.address : '', oldB ? oldB.phone : '', true]
       );
       newBranchId = insBranch.rows[0].id;
-      console.log(`✅ Created branch 'فرع 45 -2' with ID: ${newBranchId}`);
+      console.log(`✅ Created branch 'الفتح' with ID: ${newBranchId}`);
     }
 
     // 2. Check or create user admin45-2
@@ -37,12 +37,12 @@ async function cloneBranch() {
       await client.query(
         `INSERT INTO users (username, password_hash, full_name, role, branch_id, is_active, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())`,
-        ['admin45-2', passwordHash, 'مسؤول فرع 45 -2', 'branch_user', newBranchId, true]
+        ['admin45-2', passwordHash, 'مسؤول الفتح', 'branch_user', newBranchId, true]
       );
       console.log(`✅ Created user 'admin45-2' (branch_user)`);
     } else {
       await client.query(
-        `UPDATE users SET branch_id = $1, password_hash = $2, role = 'branch_user', full_name = 'مسؤول فرع 45 -2', is_active = true WHERE username = $3`,
+        `UPDATE users SET branch_id = $1, password_hash = $2, role = 'branch_user', full_name = 'مسؤول الفتح', is_active = true WHERE username = $3`,
         [newBranchId, passwordHash, 'admin45-2']
       );
       console.log(`✅ Updated existing user 'admin45-2'`);
@@ -374,8 +374,8 @@ async function cloneBranch() {
 
     await client.query('COMMIT');
     console.log('----------------------------------------------------');
-    console.log('🎉 All branch 45 data has been successfully duplicated to فرع 45 -2!');
-    console.log(`Branch Name : فرع 45 -2`);
+    console.log('🎉 All Al-Fouad data has been successfully duplicated to الفتح!');
+    console.log(`Branch Name : الفتح`);
     console.log(`Branch ID   : ${newBranchId}`);
     console.log(`Username    : admin45-2`);
     console.log(`Password    : a45n2026-2`);
