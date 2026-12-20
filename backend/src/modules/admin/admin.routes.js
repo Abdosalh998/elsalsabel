@@ -4,8 +4,8 @@ const { authenticate, authorizeAdmin } = require('../../middleware/auth');
 const {
   getBranches, addBranch, updateBranch, deleteBranch,
   getUsers, addUser, updateUser, deleteUser,
-  getAdminStats,
-  getBranchSales, getBranchTreasury, getBranchCustomers,
+  getAdminStats, getAdminTreasuryOverview,
+  getBranchSales, getBranchTreasury, getBranchTreasuryBreakdown, getBranchCustomers,
   getBranchPurchases, getBranchExpenses, getBranchInventory,
   getBranchColoring, getBranchCustody, getBranchTransfers, getBranchSummary,
   getBranchFactoryDetails,
@@ -17,6 +17,7 @@ router.use(authorizeAdmin);
 
 // Stats
 router.get('/stats', getAdminStats);
+router.get('/treasury-overview', getAdminTreasuryOverview);
 
 // Branches
 router.get('/branches', getBranches);
@@ -34,6 +35,7 @@ router.delete('/users/:id', deleteUser);
 router.get('/branches/:branchId/summary', getBranchSummary);
 router.get('/branches/:branchId/sales', getBranchSales);
 router.get('/branches/:branchId/treasury', getBranchTreasury);
+router.get('/branches/:branchId/treasury-breakdown', getBranchTreasuryBreakdown);
 router.get('/branches/:branchId/customers', getBranchCustomers);
 router.get('/branches/:branchId/purchases', getBranchPurchases);
 router.get('/branches/:branchId/expenses', getBranchExpenses);

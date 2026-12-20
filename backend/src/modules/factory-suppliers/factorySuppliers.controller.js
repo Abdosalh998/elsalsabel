@@ -1,6 +1,8 @@
 const pool = require('../../config/db');
 const { sendSuccess, sendError, paginate, getEffectiveBranchId } = require('../../utils/helpers');
 const { syncOutflowToExpenses } = require('../factory-reports/factorySync.helper');
+const { normalizeArabicName, cleanDisplayName } = require('../factory-parties/arabicName.helper');
+const { syncBranchMasterParties } = require('../factory-parties/factoryParties.controller');
 
 const num = (v) => {
   const n = Number(v);
@@ -615,6 +617,63 @@ const createScale = async (req, res, next) => {
   }
 };
 
+const updateScale = async (req, res, next) => {
+  try {
+    const branch_id = getEffectiveBranchId(req);
+    const { id } = req.params;
+    const existing = await pool.query(`SELECT * FROM factory_supplier_scales WHERE id = $1 AND branch_id = $2`, [id, branch_id]);
+    if (existing.rows.length === 0) return sendError(res, 'السجل غير موجود', 404);
+    const cur = existing.rows[0];
+
+    const {
+      supplier_id,
+      supplier_name,
+      date,
+      entry_type,
+      item_name,
+      supplier_net_weight,
+      salsabeel_weight,
+      unit_price,
+      paid_amount,
+      notes,
+      notes_2,
+    } = req.body;
+
+    const sw = supplier_net_weight !== undefined ? num(supplier_net_weight) : num(cur.supplier_net_weight);
+    const sal = salsabeel_weight !== undefined ? num(salsabeel_weight) : num(cur.salsabeel_weight);
+    const up = unit_price !== undefined ? num(unit_price) : num(cur.unit_price);
+    const total_amount = +(sw * up).toFixed(2);
+
+    const upd = await pool.query(
+      `UPDATE factory_supplier_scales
+       SET supplier_id = $1, supplier_name = $2, date = $3, entry_type = $4, item_name = $5,
+           supplier_net_weight = $6, salsabeel_weight = $7, unit_price = $8, total_amount = $9,
+           paid_amount = $10, notes = $11, notes_2 = $12
+       WHERE id = $13 AND branch_id = $14
+       RETURNING *`,
+      [
+        supplier_id !== undefined ? (supplier_id || null) : cur.supplier_id,
+        supplier_name !== undefined ? String(supplier_name || '').trim() : cur.supplier_name,
+        date ? safeDate(date) : cur.date,
+        entry_type !== undefined ? entry_type : cur.entry_type,
+        item_name !== undefined ? String(item_name || '').trim() : cur.item_name,
+        sw,
+        sal,
+        up,
+        total_amount,
+        paid_amount !== undefined ? num(paid_amount) : num(cur.paid_amount),
+        notes !== undefined ? String(notes || '').trim() : cur.notes,
+        notes_2 !== undefined ? String(notes_2 || '').trim() : cur.notes_2,
+        id,
+        branch_id,
+      ]
+    );
+    return sendSuccess(res, upd.rows[0], 200, 'تم تعديل وزنة الميزان بنجاح');
+  } catch (err) {
+    next(err);
+  }
+};
+
 const deleteScale = async (req, res, next) => {
   try {
     const branch_id = getEffectiveBranchId(req);
@@ -847,6 +906,50 @@ const createFreight = async (req, res, next) => {
     next(err);
   } finally {
     client.release();
+  }
+};
+
+const updateFreight = async (req, res, next) => {
+  try {
+    const branch_id = getEffectiveBranchId(req);
+    const { id } = req.params;
+    const existing = await pool.query(`SELECT * FROM factory_car_freights WHERE id = $1 AND branch_id = $2`, [id, branch_id]);
+    if (existing.rows.length === 0) return sendError(res, 'سجل النولون غير موجود', 404);
+    const cur = existing.rows[0];
+
+    const {
+      date, supplier_name, material_source, weight_qty, cars_count,
+      freight_per_car, deposit_amount, paid_amount, payment_source, notes,
+    } = req.body;
+
+    const nextSupplierName = supplier_name !== undefined ? String(supplier_name || '').trim() : cur.supplier_name;
+    if (!nextSupplierName) return sendError(res, 'اسم المورد / السائق مطلوب', 400);
+
+    const upd = await pool.query(
+      `UPDATE factory_car_freights
+       SET date = $1, supplier_name = $2, material_source = $3, weight_qty = $4, cars_count = $5,
+           freight_per_car = $6, deposit_amount = $7, paid_amount = $8, payment_source = $9,
+           notes = $10, updated_at = NOW()
+       WHERE id = $11 AND branch_id = $12
+       RETURNING *`,
+      [
+        date ? safeDate(date) : cur.date,
+        nextSupplierName,
+        material_source !== undefined ? String(material_source || '').trim() : cur.material_source,
+        weight_qty !== undefined ? num(weight_qty) : num(cur.weight_qty),
+        cars_count !== undefined ? parseInt(cars_count || 1, 10) : parseInt(cur.cars_count || 1, 10),
+        freight_per_car !== undefined ? num(freight_per_car) : num(cur.freight_per_car),
+        deposit_amount !== undefined ? num(deposit_amount) : num(cur.deposit_amount),
+        paid_amount !== undefined ? num(paid_amount) : num(cur.paid_amount),
+        payment_source !== undefined ? String(payment_source || '').trim() : cur.payment_source,
+        notes !== undefined ? String(notes || '').trim() : cur.notes,
+        id,
+        branch_id,
+      ]
+    );
+    return sendSuccess(res, upd.rows[0], 200, 'تم تعديل نولون السيارة بنجاح');
+  } catch (err) {
+    next(err);
   }
 };
 
@@ -1194,13 +1297,13 @@ const importFromExcel = async (req, res, next) => {
         await client.query(`DELETE FROM factory_car_freights WHERE branch_id = $1`, [branch_id]);
       }
 
-      const existing = await client.query(`SELECT id, name FROM factory_suppliers WHERE branch_id = $1`, [branch_id]);
-      const supMap = new Map(existing.rows.map((r) => [String(r.name).trim().toLowerCase(), r.id]));
+      const existing = await client.query(`SELECT id, name FROM factory_suppliers WHERE branch_id = $1 AND is_active = true`, [branch_id]);
+      const supMap = new Map(existing.rows.map((r) => [normalizeArabicName(r.name), r.id]));
 
       const ensureSupplier = async (name, extra = {}) => {
-        const clean = String(name || '').trim();
-        if (!clean || clean === '0') return null;
-        const k = clean.toLowerCase();
+        const clean = cleanDisplayName(name);
+        const k = normalizeArabicName(clean);
+        if (!clean || !k || clean === '0') return null;
         if (supMap.has(k)) {
           if (extra.supplier_code || extra.check_beneficiary || extra.opening_balance) {
             await client.query(
@@ -1319,13 +1422,13 @@ const importFromExcel = async (req, res, next) => {
         await client.query(`DELETE FROM factory_extrusion_transactions WHERE branch_id = $1`, [branch_id]);
       }
 
-      const existing = await client.query(`SELECT id, name FROM factory_extrusion_suppliers WHERE branch_id = $1`, [branch_id]);
-      const esMap = new Map(existing.rows.map((r) => [String(r.name).trim().toLowerCase(), r.id]));
+      const existing = await client.query(`SELECT id, name FROM factory_extrusion_suppliers WHERE branch_id = $1 AND is_active = true`, [branch_id]);
+      const esMap = new Map(existing.rows.map((r) => [normalizeArabicName(r.name), r.id]));
 
       const ensureExtSupplier = async (name, extra = {}) => {
-        const clean = String(name || '').trim();
-        if (!clean || clean === '0') return null;
-        const k = clean.toLowerCase();
+        const clean = cleanDisplayName(name);
+        const k = normalizeArabicName(clean);
+        if (!clean || !k || clean === '0') return null;
         if (esMap.has(k)) {
           if (extra.supplier_code || extra.has_sales_mode) {
             await client.query(
@@ -1372,6 +1475,7 @@ const importFromExcel = async (req, res, next) => {
       }
     }
 
+    await syncBranchMasterParties(client, branch_id);
     await client.query('COMMIT');
     return sendSuccess(res, counts, 200, 'تم استيراد بيانات المرحلة الثانية بنجاح');
   } catch (err) {
@@ -1469,14 +1573,116 @@ const syncExtrusionTransactionToExpense = async (req, res, next) => {
   } catch (err) { await client.query('ROLLBACK'); next(err); } finally { client.release(); }
 };
 
+const updateExtrusionSupplier = async (req, res, next) => {
+  try {
+    const branch_id = getEffectiveBranchId(req);
+    const { id } = req.params;
+    const existing = await pool.query(`SELECT * FROM factory_extrusion_suppliers WHERE id = $1 AND branch_id = $2`, [id, branch_id]);
+    if (existing.rows.length === 0) return sendError(res, 'حساب التشغيل غير موجود', 404);
+    const cur = existing.rows[0];
+
+    const { name, phone, address, opening_weight_balance, opening_money_balance, has_sales_mode } = req.body;
+    const nextName = name !== undefined ? String(name || '').trim() : cur.name;
+    if (!nextName) return sendError(res, 'اسم العميل / المصنع مطلوب', 400);
+
+    const upd = await pool.query(
+      `UPDATE factory_extrusion_suppliers
+       SET name = $1, phone = $2, address = $3, opening_weight_balance = $4,
+           opening_money_balance = $5, has_sales_mode = $6, updated_at = NOW()
+       WHERE id = $7 AND branch_id = $8
+       RETURNING *`,
+      [
+        nextName,
+        phone !== undefined ? String(phone || '').trim() : cur.phone,
+        address !== undefined ? String(address || '').trim() : cur.address,
+        opening_weight_balance !== undefined ? num(opening_weight_balance) : num(cur.opening_weight_balance),
+        opening_money_balance !== undefined ? num(opening_money_balance) : num(cur.opening_money_balance),
+        has_sales_mode !== undefined ? Boolean(has_sales_mode) : Boolean(cur.has_sales_mode),
+        id,
+        branch_id,
+      ]
+    );
+    return sendSuccess(res, upd.rows[0], 200, 'تم تعديل حساب التشغيل بنجاح');
+  } catch (err) {
+    next(err);
+  }
+};
+
+const updateExtrusionTransaction = async (req, res, next) => {
+  try {
+    const branch_id = getEffectiveBranchId(req);
+    const { txId } = req.params;
+    const existing = await pool.query(`SELECT * FROM factory_extrusion_transactions WHERE id = $1 AND branch_id = $2`, [txId, branch_id]);
+    if (existing.rows.length === 0) return sendError(res, 'حركة التشغيل غير موجودة', 404);
+    const cur = existing.rows[0];
+
+    const {
+      supplier_id, date, movement_type, item_name,
+      raw_sent_weight, salsabeel_weight, profiles_received_weight, operation_price, operation_total,
+      sale_weight, sale_price, sale_total, paid_amount, payment_channel, reference_number, directed_to, notes,
+    } = req.body;
+
+    const nextRecv = profiles_received_weight !== undefined ? num(profiles_received_weight) : num(cur.profiles_received_weight);
+    const nextOpPrice = operation_price !== undefined ? num(operation_price) : num(cur.operation_price);
+    const computedOpTotal = +(nextRecv * nextOpPrice).toFixed(2);
+    const nextOpTotal =
+      operation_total !== undefined && (num(operation_total) > 0 || computedOpTotal === 0)
+        ? num(operation_total)
+        : computedOpTotal;
+
+    const nextSaleW = sale_weight !== undefined ? num(sale_weight) : num(cur.sale_weight);
+    const nextSalePrice = sale_price !== undefined ? num(sale_price) : num(cur.sale_price);
+    const computedSaleTotal = +(nextSaleW * nextSalePrice).toFixed(2);
+    const nextSaleTotal =
+      sale_total !== undefined && (num(sale_total) > 0 || computedSaleTotal === 0)
+        ? num(sale_total)
+        : computedSaleTotal;
+
+    const upd = await pool.query(
+      `UPDATE factory_extrusion_transactions
+       SET supplier_id = $1, date = $2, movement_type = $3, item_name = $4,
+           raw_sent_weight = $5, salsabeel_weight = $6, profiles_received_weight = $7,
+           operation_price = $8, operation_total = $9, sale_weight = $10, sale_price = $11,
+           sale_total = $12, paid_amount = $13, payment_channel = $14, reference_number = $15,
+           directed_to = $16, notes = $17, updated_at = NOW()
+       WHERE id = $18 AND branch_id = $19
+       RETURNING *`,
+      [
+        supplier_id !== undefined ? parseInt(supplier_id, 10) : cur.supplier_id,
+        date ? safeDate(date) : cur.date,
+        movement_type !== undefined ? movement_type : cur.movement_type,
+        item_name !== undefined ? String(item_name || '').trim() : cur.item_name,
+        raw_sent_weight !== undefined ? num(raw_sent_weight) : num(cur.raw_sent_weight),
+        salsabeel_weight !== undefined ? num(salsabeel_weight) : num(cur.salsabeel_weight),
+        nextRecv,
+        nextOpPrice,
+        nextOpTotal,
+        nextSaleW,
+        nextSalePrice,
+        nextSaleTotal,
+        paid_amount !== undefined ? num(paid_amount) : num(cur.paid_amount),
+        payment_channel !== undefined ? String(payment_channel || 'cash').trim() : cur.payment_channel,
+        reference_number !== undefined ? String(reference_number || '').trim() : cur.reference_number,
+        directed_to !== undefined ? String(directed_to || '').trim() : cur.directed_to,
+        notes !== undefined ? String(notes || '').trim() : cur.notes,
+        txId,
+        branch_id,
+      ]
+    );
+    return sendSuccess(res, upd.rows[0], 200, 'تم تعديل حركة التشغيل بنجاح');
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   getSuppliers, createSupplier, updateSupplier, deleteSupplier,
   getTransactions, createTransaction, updateTransaction, deleteTransaction, syncTransactionToExpense,
-  getScales, createScale, deleteScale,
+  getScales, createScale, updateScale, deleteScale,
   getMoldScales, createMoldScale, deleteMoldScale,
   getPendingSorting, createPendingSorting, updatePendingSorting, deletePendingSorting,
-  getFreights, createFreight, deleteFreight, syncFreightToExpense,
-  getExtrusionSuppliers, createExtrusionSupplier, deleteExtrusionSupplier,
-  getExtrusionTransactions, createExtrusionTransaction, deleteExtrusionTransaction, syncExtrusionTransactionToExpense,
+  getFreights, createFreight, updateFreight, deleteFreight, syncFreightToExpense,
+  getExtrusionSuppliers, createExtrusionSupplier, updateExtrusionSupplier, deleteExtrusionSupplier,
+  getExtrusionTransactions, createExtrusionTransaction, updateExtrusionTransaction, deleteExtrusionTransaction, syncExtrusionTransactionToExpense,
   importFromExcel,
 };

@@ -25,7 +25,9 @@ import {
   Warehouse,
   Fuel,
   LifeBuoy,
-  Lock
+  Lock,
+  UserCheck,
+  UploadCloud
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import './Layout.css';
@@ -74,6 +76,8 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
   // المرحلة 1-4 لفرع المصنع: الرئيسية + العملاء + الموردين والموازين + التشغيل + المخزن والخزينة والمصروفات والعهد والتحويلات والتقارير
   const factoryMenuItems = [
     { name: 'الرئيسية', path: '/branch', icon: LayoutDashboard, exact: true },
+    { name: 'الحسابات الموحدة 360°', path: '/branch/factory/unified-parties', icon: UserCheck },
+    { name: 'الاستيراد الذكي المجمّع', path: '/branch/factory/smart-import', icon: UploadCloud },
     { name: 'دليل عملاء المصنع والأصناف', path: '/branch/factory/customers', icon: Users },
     { name: 'حركة عملاء القطاعات والإدارة', path: '/branch/factory/customer-ledger', icon: BookOpen },
     { name: 'أرصدة العملاء ومطابقة الأوزان', path: '/branch/factory/customer-balances', icon: Wallet },

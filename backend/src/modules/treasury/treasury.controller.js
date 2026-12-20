@@ -2,12 +2,9 @@ const pool = require('../../config/db');
 const { sendSuccess, sendError, paginate, getEffectiveBranchId } = require('../../utils/helpers');
 
 /**
- * Helper to get current treasury balance for a branch
+ * Detailed real-time treasury balance breakdown across all payment channels for a branch
  */
-const getCurrentTreasuryBalance = async (branchId) => {
-  // Total treasury in (all channels)
-  const tRes = await pool.query(`SELECT COALESCE(SUM(amount), 0) as total_in FROM treasury WHERE branch_id = $1`, [branchId]);
-  
+const getTreasuryDetailedBreakdown = async (branchId) => {
   // Treasury in by channel
   const tChannelRes = await pool.query(`
     SELECT 
@@ -21,7 +18,6 @@ const getCurrentTreasuryBalance = async (branchId) => {
   `, [branchId]);
 
   // Expenses out by channel
-  const eRes = await pool.query(`SELECT COALESCE(SUM(amount), 0) as total_exp FROM expenses WHERE branch_id = $1`, [branchId]);
   const eChannelRes = await pool.query(`
     SELECT 
       COALESCE(SUM(CASE WHEN COALESCE(channel, 'cash') = 'cash' THEN amount ELSE 0 END), 0) AS cash_out,
@@ -32,7 +28,6 @@ const getCurrentTreasuryBalance = async (branchId) => {
   `, [branchId]);
 
   // Purchases out by channel  
-  const pRes = await pool.query(`SELECT COALESCE(SUM(treasury_balance), 0) as total_pur FROM purchases WHERE branch_id = $1`, [branchId]);
   const pChannelRes = await pool.query(`
     SELECT 
       COALESCE(SUM(CASE WHEN COALESCE(channel, 'cash') = 'cash' THEN treasury_balance ELSE 0 END), 0) AS cash_pur,
@@ -45,7 +40,6 @@ const getCurrentTreasuryBalance = async (branchId) => {
   // Outgoing monetary transfers (pending or completed reduce current available treasury)
   const trfOutRes = await pool.query(`
     SELECT 
-      COALESCE(SUM(amount), 0) as total_trf_out,
       COALESCE(SUM(CASE WHEN COALESCE(channel, 'cash') = 'cash' THEN amount ELSE 0 END), 0) AS cash_trf_out,
       COALESCE(SUM(CASE WHEN COALESCE(channel, 'cash') = 'wallet' THEN amount ELSE 0 END), 0) AS wallet_trf_out,
       COALESCE(SUM(CASE WHEN COALESCE(channel, 'cash') = 'instapay' THEN amount ELSE 0 END), 0) AS instapay_trf_out,
@@ -57,7 +51,6 @@ const getCurrentTreasuryBalance = async (branchId) => {
   // Incoming completed monetary transfers (add to treasury upon completion)
   const trfInRes = await pool.query(`
     SELECT 
-      COALESCE(SUM(amount), 0) as total_trf_in,
       COALESCE(SUM(CASE WHEN COALESCE(channel, 'cash') = 'cash' THEN amount ELSE 0 END), 0) AS cash_trf_in,
       COALESCE(SUM(CASE WHEN COALESCE(channel, 'cash') = 'wallet' THEN amount ELSE 0 END), 0) AS wallet_trf_in,
       COALESCE(SUM(CASE WHEN COALESCE(channel, 'cash') = 'instapay' THEN amount ELSE 0 END), 0) AS instapay_trf_in,
@@ -105,36 +98,137 @@ const getCurrentTreasuryBalance = async (branchId) => {
     WHERE branch_id = $1
   `, [branchId]).catch(() => ({ rows: [{}] }));
 
-  const ch = tChannelRes.rows[0];
-  const ec = eChannelRes.rows[0];
-  const pc = pChannelRes.rows[0];
-  const tout = trfOutRes.rows[0];
-  const tin = trfInRes.rows[0];
-  const cin = custInRes.rows[0];
-  const cout = custOutRes.rows[0];
+  const ch = tChannelRes.rows[0] || {};
+  const ec = eChannelRes.rows[0] || {};
+  const pc = pChannelRes.rows[0] || {};
+  const tout = trfOutRes.rows[0] || {};
+  const tin = trfInRes.rows[0] || {};
+  const cin = custInRes.rows[0] || {};
+  const cout = custOutRes.rows[0] || {};
   const ct = chTrfRes.rows[0] || {};
 
-  const cashBalance = Number(ch.cash_in) + Number(tin.cash_trf_in) + Number(cin.cash_custody_in) + Number(ct.cash_trf_in || 0)
-                    - Number(ec.cash_out) - Number(pc.cash_pur) - Number(tout.cash_trf_out) - Number(cout.cash_custody_out) - Number(ct.cash_trf_out || 0);
+  const CHANNEL_META = [
+    { key: 'cash', label: 'نقدي (كاش)' },
+    { key: 'instapay', label: 'إنستا باي' },
+    { key: 'wallet', label: 'محفظة إلكترونية' },
+    { key: 'bank', label: 'تحويل / إيداع بنكي' },
+  ];
 
-  const walletBalance = Number(ch.wallet_in) + Number(tin.wallet_trf_in) + Number(cin.wallet_custody_in) + Number(ct.wallet_trf_in || 0)
-                      - Number(ec.wallet_out) - Number(pc.wallet_pur) - Number(tout.wallet_trf_out) - Number(cout.wallet_custody_out) - Number(ct.wallet_trf_out || 0);
+  const channels = {};
+  const channel_details = CHANNEL_META.map(({ key, label }) => {
+    const trIn = Number(ch[`${key}_in`] || 0);
+    const branchTrfIn = Number(tin[`${key}_trf_in`] || 0);
+    const custodyIn = Number(cin[`${key}_custody_in`] || 0);
+    const chTrfIn = Number(ct[`${key}_trf_in`] || 0);
+    const totalIn = trIn + branchTrfIn + custodyIn + chTrfIn;
 
-  const instapayBalance = Number(ch.instapay_in) + Number(tin.instapay_trf_in) + Number(cin.instapay_custody_in) + Number(ct.instapay_trf_in || 0)
-                        - Number(ec.instapay_out) - Number(pc.instapay_pur) - Number(tout.instapay_trf_out) - Number(cout.instapay_custody_out) - Number(ct.instapay_trf_out || 0);
+    const expOut = Number(ec[`${key}_out`] || 0);
+    const purOut = Number(pc[`${key}_pur`] || 0);
+    const branchTrfOut = Number(tout[`${key}_trf_out`] || 0);
+    const custodyOut = Number(cout[`${key}_custody_out`] || 0);
+    const chTrfOut = Number(ct[`${key}_trf_out`] || 0);
+    const totalOut = expOut + purOut + branchTrfOut + custodyOut + chTrfOut;
 
-  const bankBalance = Number(ch.bank_in) + Number(tin.bank_trf_in) + Number(cin.bank_custody_in) + Number(ct.bank_trf_in || 0)
-                    - Number(ec.bank_out) - Number(pc.bank_pur) - Number(tout.bank_trf_out) - Number(cout.bank_custody_out) - Number(ct.bank_trf_out || 0);
+    const balance = Number((totalIn - totalOut).toFixed(2));
+    channels[key] = balance;
+
+    return {
+      key,
+      label,
+      balance,
+      inflows: {
+        treasury: trIn,
+        transfers_in: branchTrfIn,
+        custody_in: custodyIn,
+        channel_transfers_in: chTrfIn,
+        total: Number(totalIn.toFixed(2)),
+      },
+      outflows: {
+        expenses: expOut,
+        purchases: purOut,
+        transfers_out: branchTrfOut,
+        custody_out: custodyOut,
+        channel_transfers_out: chTrfOut,
+        total: Number(totalOut.toFixed(2)),
+      },
+    };
+  });
+
+  const all_channels_total = Number(
+    (channels.cash + channels.wallet + channels.instapay + channels.bank).toFixed(2)
+  );
+
+  // Payment types breakdown + recent movements
+  const [ptRes, recRes] = await Promise.all([
+    pool.query(`
+      SELECT pt.id, pt.name, COALESCE(pt.channel, 'cash') AS channel,
+             COALESCE(SUM(t.amount), 0) AS total_in
+      FROM payment_types pt
+      LEFT JOIN treasury t ON t.payment_type_id = pt.id AND t.branch_id = $1
+      WHERE pt.branch_id = $1 AND pt.is_active = true
+      GROUP BY pt.id, pt.name, pt.channel
+      ORDER BY pt.id ASC
+    `, [branchId]).catch(() => ({ rows: [] })),
+    pool.query(`
+      (SELECT t.id, t.date, t.amount, COALESCE(t.channel, pt.channel, 'cash') AS channel,
+              COALESCE(pt.name, 'خزينة') AS payment_type_name, t.notes, 'in' AS direction, 'treasury' AS source, t.created_at
+       FROM treasury t LEFT JOIN payment_types pt ON pt.id = t.payment_type_id
+       WHERE t.branch_id = $1 ORDER BY t.created_at DESC NULLS LAST, t.id DESC LIMIT 10)
+      UNION ALL
+      (SELECT e.id, e.date, e.amount, COALESCE(e.channel, 'cash') AS channel,
+              'مصروفات' AS payment_type_name, e.description AS notes, 'out' AS direction, 'expense' AS source, e.created_at
+       FROM expenses e WHERE e.branch_id = $1 ORDER BY e.created_at DESC NULLS LAST, e.id DESC LIMIT 8)
+      UNION ALL
+      (SELECT p.id, p.date, p.treasury_balance AS amount, COALESCE(p.channel, 'cash') AS channel,
+              'مشتريات' AS payment_type_name, CONCAT('مشتريات: ', p.product) AS notes, 'out' AS direction, 'purchase' AS source, p.created_at
+       FROM purchases p WHERE p.branch_id = $1 AND p.treasury_balance > 0 ORDER BY p.created_at DESC NULLS LAST, p.id DESC LIMIT 5)
+      UNION ALL
+      (SELECT tr.id, tr.created_at::date AS date, tr.amount, COALESCE(tr.channel, 'cash') AS channel,
+              'تحويل بين الفروع' AS payment_type_name,
+              CASE WHEN tr.from_branch_id = $1 THEN CONCAT('تحويل صادر - ', tr.transfer_number) ELSE CONCAT('تحويل وارد - ', tr.transfer_number) END AS notes,
+              CASE WHEN tr.from_branch_id = $1 THEN 'out' ELSE 'in' END AS direction,
+              CASE WHEN tr.from_branch_id = $1 THEN 'transfer_out' ELSE 'transfer_in' END AS source,
+              tr.created_at
+       FROM transfers tr
+       WHERE tr.type = 'monetary' AND ((tr.from_branch_id = $1 AND tr.status IN ('pending','completed')) OR (tr.to_branch_id = $1 AND tr.status = 'completed'))
+       ORDER BY tr.created_at DESC NULLS LAST, tr.id DESC LIMIT 5)
+      UNION ALL
+      (SELECT ct.id, ct.date, ct.amount, ct.to_channel AS channel,
+              'تحويل قناة' AS payment_type_name,
+              CONCAT('تحويل داخلي (', ct.from_channel, ' → ', ct.to_channel, ') ', COALESCE(ct.notes, '')) AS notes,
+              'transfer' AS direction, 'channel_transfer' AS source, ct.created_at
+       FROM treasury_channel_transfers ct WHERE ct.branch_id = $1 ORDER BY ct.created_at DESC NULLS LAST, ct.id DESC LIMIT 5)
+      ORDER BY created_at DESC NULLS LAST, date DESC
+      LIMIT 15
+    `, [branchId]).catch(() => ({ rows: [] })),
+  ]);
 
   return {
-    // Total treasury balance is affected strictly by cash (نقدي) per client requirement
-    total: cashBalance,
-    channels: {
-      cash: cashBalance,
-      wallet: walletBalance,
-      instapay: instapayBalance,
-      bank: bankBalance
-    }
+    cash_balance: channels.cash,
+    all_channels_total,
+    channels,
+    channel_details,
+    payment_types: ptRes.rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      channel: r.channel || 'cash',
+      total_in: Number(Number(r.total_in || 0).toFixed(2)),
+    })),
+    recent_movements: recRes.rows.map((r) => ({
+      ...r,
+      amount: Number(r.amount || 0),
+    })),
+  };
+};
+
+/**
+ * Helper to get current treasury balance for a branch (strictly cash as `total`, plus `channels`)
+ */
+const getCurrentTreasuryBalance = async (branchId) => {
+  const details = await getTreasuryDetailedBreakdown(branchId);
+  return {
+    total: details.cash_balance,
+    channels: details.channels,
   };
 };
 
@@ -706,6 +800,7 @@ const deleteChannelTransfer = async (req, res, next) => {
 
 module.exports = { 
   getCurrentTreasuryBalance,
+  getTreasuryDetailedBreakdown,
   getPaymentTypes, addPaymentType, 
   getTreasury, addTreasury, updateTreasury, deleteTreasury,
   addChannelTransfer, getChannelTransfers, deleteChannelTransfer

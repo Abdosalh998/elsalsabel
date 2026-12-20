@@ -13,6 +13,8 @@ const BranchLayout = () => {
   // Define page titles based on routes
   const getPageTitle = () => {
     const path = location.pathname;
+    if (path.includes('/factory/unified-parties')) return 'الحسابات الموحدة 360° (متعددو الأدوار)';
+    if (path.includes('/factory/smart-import')) return 'مركز الاستيراد الذكي المجمّع';
     if (path.includes('/factory/customer-ledger')) return 'حركة عملاء القطاعات والإدارة';
     if (path.includes('/factory/customer-balances')) return 'أرصدة العملاء ومطابقة الأوزان';
     if (path.includes('/factory/customers')) return 'دليل عملاء المصنع والأصناف';

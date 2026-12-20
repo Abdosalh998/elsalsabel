@@ -1,6 +1,7 @@
 const pool = require('../../config/db');
 const bcrypt = require('bcryptjs');
 const { sendSuccess, sendError, paginate } = require('../../utils/helpers');
+const { getCurrentTreasuryBalance, getTreasuryDetailedBreakdown } = require('../treasury/treasury.controller');
 
 // ─── BRANCHES ────────────────────────────────────────────────────────────────
 
@@ -9,12 +10,6 @@ const getBranches = async (req, res, next) => {
     const result = await pool.query(`
       SELECT b.id, b.name, b.code, COALESCE(b.branch_type, 'trading') as branch_type, b.address, b.is_active, b.created_at,
         (SELECT COUNT(*) FROM users u WHERE u.branch_id = b.id AND u.is_active = true) as user_count,
-        COALESCE((SELECT SUM(t.amount) FROM treasury t WHERE t.branch_id = b.id), 0)
-          - COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.branch_id = b.id), 0)
-          - COALESCE((SELECT SUM(p.treasury_balance) FROM purchases p WHERE p.branch_id = b.id), 0)
-          - COALESCE((SELECT SUM(trf_out.amount) FROM transfers trf_out WHERE trf_out.from_branch_id = b.id AND trf_out.type = 'monetary' AND trf_out.status IN ('pending', 'completed')), 0)
-          + COALESCE((SELECT SUM(trf_in.amount) FROM transfers trf_in WHERE trf_in.to_branch_id = b.id AND trf_in.type = 'monetary' AND trf_in.status = 'completed'), 0)
-          as treasury_total,
         CASE WHEN COALESCE(b.branch_type, 'trading') = 'factory' THEN
           COALESCE((SELECT SUM(fct.sale_total) FROM factory_customer_transactions fct WHERE fct.branch_id = b.id), 0)
           + COALESCE((SELECT SUM(fs.total_amount) FROM factory_sales fs WHERE fs.branch_id = b.id AND fs.party_type != 'customer'), 0)
@@ -30,7 +25,17 @@ const getBranches = async (req, res, next) => {
       FROM branches b
       ORDER BY b.id ASC
     `);
-    return sendSuccess(res, { branches: result.rows });
+    const branches = await Promise.all(
+      result.rows.map(async (b) => {
+        const bal = await getCurrentTreasuryBalance(b.id);
+        return {
+          ...b,
+          treasury_total: bal.total, // cash only on summary card
+          treasury_channels: bal.channels,
+        };
+      })
+    );
+    return sendSuccess(res, { branches });
   } catch (err) {
     next(err);
   }
@@ -166,8 +171,9 @@ const deleteUser = async (req, res, next) => {
 
 const getAdminStats = async (req, res, next) => {
   try {
-    const [branches, salesRes, fSalesRes, purchasesRes, fPurchasesRes, expensesRes, treasuryRes, customersRes, fCustomersRes] = await Promise.all([
+    const [branchesCountRes, allBranchesRes, salesRes, fSalesRes, purchasesRes, fPurchasesRes, expensesRes, customersRes, fCustomersRes] = await Promise.all([
       pool.query(`SELECT COUNT(*) as count FROM branches WHERE is_active=true`),
+      pool.query(`SELECT id FROM branches ORDER BY id ASC`),
       pool.query(`SELECT COALESCE(SUM(total), 0) as total FROM sales`),
       pool.query(`
         SELECT COALESCE((SELECT SUM(sale_total) FROM factory_customer_transactions), 0)
@@ -179,23 +185,32 @@ const getAdminStats = async (req, res, next) => {
              + COALESCE((SELECT SUM(total_amount) FROM factory_purchases WHERE party_type != 'supplier'), 0) as total
       `),
       pool.query(`SELECT COALESCE(SUM(amount), 0) as total FROM expenses`),
-      // Treasury net = all treasury entries - expenses - purchases treasury_balance - pending in-transit transfers
-      pool.query(`SELECT 
-        COALESCE(SUM(t.amount), 0) - 
-        COALESCE((SELECT SUM(e.amount) FROM expenses e), 0) - 
-        COALESCE((SELECT SUM(p.treasury_balance) FROM purchases p), 0) -
-        COALESCE((SELECT SUM(trf.amount) FROM transfers trf WHERE trf.type = 'monetary' AND trf.status = 'pending'), 0) as net
-        FROM treasury t`),
       pool.query(`SELECT COUNT(*) as count FROM customers WHERE is_active=true`),
       pool.query(`SELECT COUNT(*) as count FROM factory_customers WHERE is_active=true`),
     ]);
 
+    const branchBalances = await Promise.all(
+      allBranchesRes.rows.map((b) => getCurrentTreasuryBalance(b.id))
+    );
+    const totalCashTreasury = branchBalances.reduce((s, b) => s + Number(b.total || 0), 0);
+    const totalChannels = branchBalances.reduce(
+      (acc, b) => {
+        acc.cash += Number(b.channels?.cash || 0);
+        acc.instapay += Number(b.channels?.instapay || 0);
+        acc.wallet += Number(b.channels?.wallet || 0);
+        acc.bank += Number(b.channels?.bank || 0);
+        return acc;
+      },
+      { cash: 0, instapay: 0, wallet: 0, bank: 0 }
+    );
+
     return sendSuccess(res, {
-      branches_count: parseInt(branches.rows[0].count),
+      branches_count: parseInt(branchesCountRes.rows[0].count),
       total_sales: parseFloat(salesRes.rows[0].total) + parseFloat(fSalesRes.rows[0].total),
       total_purchases: parseFloat(purchasesRes.rows[0].total) + parseFloat(fPurchasesRes.rows[0].total),
       total_expenses: parseFloat(expensesRes.rows[0].total),
-      total_treasury: parseFloat(treasuryRes.rows[0].net),
+      total_treasury: Number(totalCashTreasury.toFixed(2)),
+      treasury_channels: totalChannels,
       total_customers: parseInt(customersRes.rows[0].count) + parseInt(fCustomersRes.rows[0].count),
     });
   } catch (err) {
@@ -636,14 +651,7 @@ const getBranchSummary = async (req, res, next) => {
         `, [branchId]),
         pool.query(`SELECT COUNT(*) as items_count, COALESCE(SUM(GREATEST(0, available_quantity)), 0) as total_avail_w, COALESCE(SUM(total), 0) as total_val FROM inventory WHERE branch_id = $1`, [branchId]),
         pool.query(`SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as total FROM expenses WHERE branch_id = $1 ${buildDate('date')}`, fParams),
-        pool.query(`
-          SELECT
-            COALESCE((SELECT SUM(amount) FROM treasury WHERE branch_id = $1), 0)
-            - COALESCE((SELECT SUM(amount) FROM expenses WHERE branch_id = $1), 0)
-            - COALESCE((SELECT SUM(amount) FROM transfers WHERE from_branch_id = $1 AND type = 'monetary' AND status IN ('pending', 'completed')), 0)
-            + COALESCE((SELECT SUM(amount) FROM transfers WHERE to_branch_id = $1 AND type = 'monetary' AND status = 'completed'), 0)
-            as net_treasury
-        `, [branchId]),
+        getCurrentTreasuryBalance(branchId),
       ]);
 
       const tSales = parseFloat(fCustStats.rows[0].total || 0);
@@ -654,7 +662,7 @@ const getBranchSummary = async (req, res, next) => {
         sales: { count: parseInt(fCustStats.rows[0].count, 10), total: tSales, paid: parseFloat(fCustStats.rows[0].paid || 0), remaining: Math.max(0, tSales - parseFloat(fCustStats.rows[0].paid || 0)) },
         purchases: { count: parseInt(fSupStats.rows[0].count, 10), total: tPur },
         expenses: { count: parseInt(expStats.rows[0].count, 10), total: tExp },
-        treasury: { net: parseFloat(treasuryStats.rows[0].net_treasury || 0) },
+        treasury: { net: Number(treasuryStats.total || 0), channels: treasuryStats.channels },
         customers: { count: parseInt(fCustBal.rows[0].count, 10), total_debt: parseFloat(fCustBal.rows[0].total_debt || 0), total_credit: parseFloat(fCustBal.rows[0].total_credit || 0) },
         inventory: { items_count: parseInt(invStats.rows[0].items_count, 10), total_avail_weight: parseFloat(invStats.rows[0].total_avail_w || 0), total_value: parseFloat(invStats.rows[0].total_val || 0) },
         factory_production: {
@@ -701,15 +709,7 @@ const getBranchSummary = async (req, res, next) => {
         COALESCE(SUM(CASE WHEN section_id IS NULL THEN GREATEST(0, weight_quantity - COALESCE(issued_quantity, 0)) ELSE 0 END), 0) +
         COALESCE((SELECT SUM(GREATEST(0, total_weight - issued_weight)) FROM inventory_sections WHERE branch_id = $1 AND is_active = true), 0) as total_avail_w, 
         COALESCE(SUM(total), 0) as total_val FROM inventory WHERE branch_id = $1`, [branchId]),
-      pool.query(`
-        SELECT 
-          COALESCE((SELECT SUM(amount) FROM treasury WHERE branch_id = $1), 0)
-          - COALESCE((SELECT SUM(amount) FROM expenses WHERE branch_id = $1), 0)
-          - COALESCE((SELECT SUM(treasury_balance) FROM purchases WHERE branch_id = $1), 0)
-          - COALESCE((SELECT SUM(amount) FROM transfers WHERE from_branch_id = $1 AND type = 'monetary' AND status IN ('pending', 'completed')), 0)
-          + COALESCE((SELECT SUM(amount) FROM transfers WHERE to_branch_id = $1 AND type = 'monetary' AND status = 'completed'), 0)
-          as net_treasury
-      `, [branchId])
+      getCurrentTreasuryBalance(branchId)
     ]);
 
     const totalSales = parseFloat(salesStats.rows[0].total);
@@ -734,7 +734,8 @@ const getBranchSummary = async (req, res, next) => {
         total: totalExpenses,
       },
       treasury: {
-        net: parseFloat(treasuryStats.rows[0].net_treasury),
+        net: Number(treasuryStats.total || 0),
+        channels: treasuryStats.channels,
       },
       customers: {
         count: parseInt(debtStats.rows[0].count, 10),
@@ -800,11 +801,90 @@ const getBranchFactoryDetails = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
+/**
+ * GET /api/admin/branches/:branchId/treasury-breakdown
+ * Live real-time breakdown directly from treasury module for a branch
+ */
+const getBranchTreasuryBreakdown = async (req, res, next) => {
+  try {
+    const { branchId } = req.params;
+    const bRes = await pool.query(`SELECT id, name, code, COALESCE(branch_type, 'trading') AS branch_type FROM branches WHERE id = $1`, [branchId]);
+    if (!bRes.rows.length) return sendError(res, 'الفرع غير موجود', 404);
+    const breakdown = await getTreasuryDetailedBreakdown(branchId);
+    return sendSuccess(res, {
+      branch: bRes.rows[0],
+      fetched_at: new Date().toISOString(),
+      ...breakdown,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * GET /api/admin/treasury-overview
+ * Real-time cross-branch treasury breakdown across all branches and channels
+ */
+const getAdminTreasuryOverview = async (req, res, next) => {
+  try {
+    const bRes = await pool.query(`SELECT id, name, code, COALESCE(branch_type, 'trading') AS branch_type, is_active FROM branches ORDER BY id ASC`);
+    const branchBreakdowns = await Promise.all(
+      bRes.rows.map(async (b) => {
+        const bd = await getTreasuryDetailedBreakdown(b.id);
+        return { branch: b, ...bd };
+      })
+    );
+
+    const aggChannels = { cash: 0, instapay: 0, wallet: 0, bank: 0 };
+    const channelTotalsMap = new Map();
+
+    for (const item of branchBreakdowns) {
+      for (const cd of item.channel_details) {
+        aggChannels[cd.key] = Number(((aggChannels[cd.key] || 0) + cd.balance).toFixed(2));
+        if (!channelTotalsMap.has(cd.key)) {
+          channelTotalsMap.set(cd.key, {
+            key: cd.key,
+            label: cd.label,
+            balance: 0,
+            inflows: { treasury: 0, transfers_in: 0, custody_in: 0, channel_transfers_in: 0, total: 0 },
+            outflows: { expenses: 0, purchases: 0, transfers_out: 0, custody_out: 0, channel_transfers_out: 0, total: 0 },
+          });
+        }
+        const t = channelTotalsMap.get(cd.key);
+        t.balance = Number((t.balance + cd.balance).toFixed(2));
+        for (const k of Object.keys(t.inflows)) t.inflows[k] = Number((t.inflows[k] + (cd.inflows[k] || 0)).toFixed(2));
+        for (const k of Object.keys(t.outflows)) t.outflows[k] = Number((t.outflows[k] + (cd.outflows[k] || 0)).toFixed(2));
+      }
+    }
+
+    const cash_balance = aggChannels.cash;
+    const all_channels_total = Number(
+      (aggChannels.cash + aggChannels.instapay + aggChannels.wallet + aggChannels.bank).toFixed(2)
+    );
+
+    return sendSuccess(res, {
+      fetched_at: new Date().toISOString(),
+      cash_balance,
+      all_channels_total,
+      channels: aggChannels,
+      channel_details: Array.from(channelTotalsMap.values()),
+      branches: branchBreakdowns.map((x) => ({
+        branch: x.branch,
+        cash_balance: x.cash_balance,
+        all_channels_total: x.all_channels_total,
+        channels: x.channels,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   getBranches, addBranch, updateBranch, deleteBranch,
   getUsers, addUser, updateUser, deleteUser,
-  getAdminStats,
-  getBranchSales, getBranchTreasury, getBranchCustomers,
+  getAdminStats, getAdminTreasuryOverview,
+  getBranchSales, getBranchTreasury, getBranchTreasuryBreakdown, getBranchCustomers,
   getBranchPurchases, getBranchExpenses, getBranchInventory,
   getBranchColoring, getBranchCustody, getBranchTransfers, getBranchSummary,
   getBranchFactoryDetails,

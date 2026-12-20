@@ -71,14 +71,16 @@ const createEmptyTxForm = (supId = '') => ({
 
 const FactorySuppliersPage = () => {
   const [activeTab, setActiveTab] = useState('balances'); // 'balances' | 'ledger' | 'sorting'
+  const [allSuppliers, setAllSuppliers] = useState([]);
+  const [allSupSummary, setAllSupSummary] = useState({});
   const [suppliers, setSuppliers] = useState([]);
-  const [supSummary, setSupSummary] = useState({});
   const [transactions, setTransactions] = useState([]);
   const [txSummary, setTxSummary] = useState({});
   const [selectedSupplierInfo, setSelectedSupplierInfo] = useState(null);
   const [pagination, setPagination] = useState({ page: 1, limit: 100, total: 0, totalPages: 1 });
   const [sortingList, setSortingList] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
 
   // Filters
   const [search, setSearch] = useState('');
@@ -123,12 +125,16 @@ const FactorySuppliersPage = () => {
   const loadSuppliers = useCallback(async () => {
     setLoading(true);
     try {
-      const [sRes, sortRes] = await Promise.all([
-        factorySupplierService.getSuppliers({ search, balance_type: balanceFilter }),
+      const hasSupFilter = Boolean(search.trim()) || balanceFilter !== 'all';
+      const [fullRes, filteredRes, sortRes] = await Promise.all([
+        factorySupplierService.getSuppliers({ balance_type: 'all' }),
+        hasSupFilter ? factorySupplierService.getSuppliers({ search, balance_type: balanceFilter }) : Promise.resolve(null),
         factorySupplierService.getPendingSorting(),
       ]);
-      setSuppliers(sRes.data?.suppliers || []);
-      setSupSummary(sRes.data?.summary || {});
+      const fullList = fullRes.data?.suppliers || [];
+      setAllSuppliers(fullList);
+      setAllSupSummary(fullRes.data?.summary || {});
+      setSuppliers(filteredRes ? (filteredRes.data?.suppliers || []) : fullList);
       setSortingList(sortRes.data?.records || []);
     } catch {
       toast.error('تعذر تحميل بيانات الموردين');
@@ -138,7 +144,7 @@ const FactorySuppliersPage = () => {
   }, [search, balanceFilter]);
 
   const loadLedger = useCallback(async () => {
-    setLoading(true);
+    setLedgerLoading(true);
     try {
       const res = await factorySupplierService.getTransactions({
         supplier_id: txSupplierId,
@@ -156,7 +162,7 @@ const FactorySuppliersPage = () => {
     } catch {
       toast.error('تعذر تحميل كشف حساب الموردين');
     } finally {
-      setLoading(false);
+      setLedgerLoading(false);
     }
   }, [txSupplierId, txVoucherType, dateFrom, dateTo, txSearch, txPage]);
 
@@ -371,34 +377,34 @@ const FactorySuppliersPage = () => {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 12, marginBottom: 18 }}>
         <div className="card" style={{ padding: '14px 18px' }}>
           <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>عدد الموردين</div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--primary)' }}>{supSummary.suppliers_count || 0}</div>
+          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--primary)' }}>{allSupSummary.suppliers_count || 0}</div>
         </div>
         <div className="card" style={{ padding: '14px 18px' }}>
           <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>إجمالي المشتريات</div>
-          <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0284C7' }}>{fmt(supSummary.total_purchases)} ج.م</div>
+          <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0284C7' }}>{fmt(allSupSummary.total_purchases)} ج.م</div>
         </div>
         <div className="card" style={{ padding: '14px 18px' }}>
           <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>إجمالي الدفعات والتسويات</div>
-          <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#16A34A' }}>{fmt(supSummary.total_credits)} ج.م</div>
+          <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#16A34A' }}>{fmt(allSupSummary.total_credits)} ج.م</div>
         </div>
         <div className="card" style={{ padding: '14px 18px', borderRight: '4px solid #DC2626' }}>
           <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
             <ArrowDownLeft size={14} color="#DC2626" /> علينا للموردين (مستحق لهم)
           </div>
-          <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#DC2626' }}>{fmt(supSummary.total_payable)} ج.م</div>
+          <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#DC2626' }}>{fmt(allSupSummary.total_payable)} ج.م</div>
         </div>
         <div className="card" style={{ padding: '14px 18px', borderRight: '4px solid #16A34A' }}>
           <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
             <ArrowUpRight size={14} color="#16A34A" /> لنا عند الموردين (دفعات مقدمة)
           </div>
-          <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#16A34A' }}>{fmt(supSummary.total_receivable)} ج.م</div>
+          <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#16A34A' }}>{fmt(allSupSummary.total_receivable)} ج.م</div>
         </div>
       </div>
 
       {/* Tabs */}
       <div className="no-print" style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
         <button className={`btn ${activeTab === 'balances' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setActiveTab('balances')}>
-          <Truck size={16} /> دليل وأرصدة الموردين ({suppliers.length})
+          <Truck size={16} /> دليل وأرصدة الموردين ({allSuppliers.length})
         </button>
         <button className={`btn ${activeTab === 'ledger' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setActiveTab('ledger')}>
           <BookOpen size={16} /> كشف وحركة الموردين (ح - الموردين)
@@ -414,7 +420,7 @@ const FactorySuppliersPage = () => {
           <div className="no-print" style={{ padding: 14, borderBottom: '1px solid var(--border)', display: 'flex', flexWrap: 'wrap', gap: 10 }}>
             <div style={{ flex: '1 1 240px', position: 'relative' }}>
               <Search size={15} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-              <input className="form-input" style={{ paddingRight: 32 }} placeholder="بحث باسم المورد، الكود، اسم الشيك..." value={search} onChange={(e) => setSearch(e.target.value)} />
+              <input name="sup_directory_search" autoComplete="off" className="form-input" style={{ paddingRight: 32 }} placeholder="بحث باسم المورد، الكود، اسم الشيك..." value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
             <select className="form-input" style={{ width: 'auto' }} value={balanceFilter} onChange={(e) => setBalanceFilter(e.target.value)}>
               <option value="all">كل الأرصدة</option>
@@ -422,6 +428,11 @@ const FactorySuppliersPage = () => {
               <option value="receivable">لنا عندهم (مدين)</option>
               <option value="zero">حساب خالص</option>
             </select>
+            {(search || balanceFilter !== 'all') && (
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => { setSearch(''); setBalanceFilter('all'); }}>
+                عرض الكل ({allSuppliers.length})
+              </button>
+            )}
           </div>
           <div style={{ overflowX: 'auto' }}>
             {loading ? (
@@ -504,9 +515,13 @@ const FactorySuppliersPage = () => {
           )}
 
           <div className="card no-print" style={{ padding: 14, marginBottom: 14, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-            <select className="form-input" style={{ width: 'auto', minWidth: 200 }} value={txSupplierId} onChange={(e) => { setTxSupplierId(e.target.value); setTxPage(1); }}>
-              <option value="all">-- كل الموردين --</option>
-              {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            <select className="form-input" style={{ width: 'auto', minWidth: 220 }} value={txSupplierId} onChange={(e) => { setTxSupplierId(e.target.value); setTxPage(1); }}>
+              <option value="all">-- كل الموردين ({allSuppliers.length}) --</option>
+              {allSuppliers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.supplier_code ? `#${s.supplier_code} - ` : ''}{s.name}
+                </option>
+              ))}
             </select>
             <select className="form-input" style={{ width: 'auto' }} value={txVoucherType} onChange={(e) => { setTxVoucherType(e.target.value); setTxPage(1); }}>
               <option value="all">كل الحركات</option>
@@ -515,11 +530,34 @@ const FactorySuppliersPage = () => {
             <input type="date" className="form-input" style={{ width: 'auto' }} value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setTxPage(1); }} />
             <span>إلى</span>
             <input type="date" className="form-input" style={{ width: 'auto' }} value={dateTo} onChange={(e) => { setDateTo(e.target.value); setTxPage(1); }} />
-            <input className="form-input" style={{ flex: '1 1 180px' }} placeholder="بحث بالصنف، الشيك، البنك، الملاحظات..." value={txSearch} onChange={(e) => { setTxSearch(e.target.value); setTxPage(1); }} />
+            <input name="sup_ledger_tx_search" autoComplete="off" className="form-input" style={{ flex: '1 1 180px' }} placeholder="بحث بالصنف، الشيك، البنك، الملاحظات..." value={txSearch} onChange={(e) => { setTxSearch(e.target.value); setTxPage(1); }} />
+            {(txSupplierId !== 'all' || txVoucherType !== 'all' || dateFrom || dateTo || txSearch) && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  setTxSupplierId('all');
+                  setTxVoucherType('all');
+                  setDateFrom('');
+                  setDateTo('');
+                  setTxSearch('');
+                  setTxPage(1);
+                }}
+              >
+                مسح الفلتر
+              </button>
+            )}
           </div>
 
           <div className="card">
             <div style={{ overflowX: 'auto' }}>
+              {ledgerLoading ? (
+                <div style={{ padding: 36, textAlign: 'center', color: 'var(--text-muted)' }}>جاري تحميل كشف الحساب...</div>
+              ) : transactions.length === 0 ? (
+                <div style={{ padding: 36, textAlign: 'center', color: 'var(--text-muted)' }}>
+                  لا توجد حركات مطابقة للفلاتر المحددة.
+                </div>
+              ) : (
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: '0.82rem' }}>
                 <thead>
                   <tr style={{ background: 'var(--bg)', borderBottom: '2px solid var(--border)' }}>
@@ -598,6 +636,7 @@ const FactorySuppliersPage = () => {
                   })}
                 </tbody>
               </table>
+              )}
             </div>
             {pagination.totalPages > 1 && (
               <div className="no-print" style={{ padding: 12, display: 'flex', justifyContent: 'center', gap: 8 }}>
@@ -713,7 +752,7 @@ const FactorySuppliersPage = () => {
               <label className="form-label">المورد *</label>
               <select className="form-input" required value={txForm.supplier_id} onChange={(e) => setTxForm({ ...txForm, supplier_id: e.target.value })}>
                 <option value="">-- اختر المورد --</option>
-                {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {allSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>
             <div className="form-group">

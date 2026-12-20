@@ -33,6 +33,7 @@ const factorySuppliersRoutes = require('./modules/factory-suppliers/factorySuppl
 const factoryProductionRoutes = require('./modules/factory-production/factoryProduction.routes');
 const factoryReportsRoutes = require('./modules/factory-reports/factoryReports.routes');
 const factoryCommerceRoutes = require('./modules/factory-commerce/factoryCommerce.routes');
+const factoryPartiesRoutes = require('./modules/factory-parties/factoryParties.routes');
 const supportRoutes = require('./modules/support/support.routes');
 
 const app = express();
@@ -75,6 +76,7 @@ app.use('/api/factory/suppliers', factorySuppliersRoutes);
 app.use('/api/factory/production', factoryProductionRoutes);
 app.use('/api/factory/reports', factoryReportsRoutes);
 app.use('/api/factory/commerce', factoryCommerceRoutes);
+app.use('/api/factory/parties', factoryPartiesRoutes);
 app.use('/api/support', supportRoutes);
 
 // ─── Health Check ──────────────────────────────────────────────────────────

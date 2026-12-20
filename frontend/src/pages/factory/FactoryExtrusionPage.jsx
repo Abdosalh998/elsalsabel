@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   ArrowLeftRight, Plus, Upload, FileSpreadsheet, Search, Trash2, BookOpen,
-  Printer, ArrowUpRight, ArrowDownLeft, Factory, Scale
+  Printer, ArrowUpRight, ArrowDownLeft, Factory, Scale, Edit2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 import * as XLSX from 'xlsx';
 import { factorySupplierService } from '../../services/factorySupplier.service';
+import { factoryPartiesService } from '../../services/factoryParties.service';
 import { parseExtrusionWorkbook } from '../../utils/factorySupplierExcelParser';
 import Modal from '../../components/common/Modal';
 import ConfirmModal from '../../components/common/ConfirmModal';
@@ -79,13 +80,17 @@ const FactoryExtrusionPage = () => {
 
   // Modals
   const [isSupModalOpen, setIsSupModalOpen] = useState(false);
+  const [editingSupId, setEditingSupId] = useState(null);
   const [supForm, setSupForm] = useState(EMPTY_EXT_SUP);
   const [isTxModalOpen, setIsTxModalOpen] = useState(false);
+  const [editingTxId, setEditingTxId] = useState(null);
   const [txForm, setTxForm] = useState(createEmptyExtTx());
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [importPreview, setImportPreview] = useState(null);
   const [replaceExisting, setReplaceExisting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null); // { type: 'sup'|'tx', id, label }
+  const [reclassifyModal, setReclassifyModal] = useState(null);
+  const [reclassifying, setReclassifying] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const loadSuppliers = useCallback(async () => {
@@ -181,15 +186,36 @@ const FactoryExtrusionPage = () => {
     if (!supForm.name.trim()) return toast.error('اسم مصنع / مورد التشغيل مطلوب');
     setSubmitting(true);
     try {
-      await factorySupplierService.createExtrusionSupplier(supForm);
-      toast.success('تم إضافة مصنع التشغيل بنجاح');
+      if (editingSupId) {
+        await factorySupplierService.updateExtrusionSupplier(editingSupId, supForm);
+        toast.success('تم تعديل بيانات مصنع التشغيل بنجاح');
+      } else {
+        await factorySupplierService.createExtrusionSupplier(supForm);
+        toast.success('تم إضافة مصنع التشغيل بنجاح');
+      }
       setIsSupModalOpen(false);
+      setEditingSupId(null);
       loadSuppliers();
     } catch (err) {
       toast.error(err.response?.data?.message || 'تعذر حفظ المصنع');
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const openEditSupplier = (s) => {
+    setEditingSupId(s.id);
+    setSupForm({
+      supplier_code: s.supplier_code || '',
+      name: s.name || '',
+      phone: s.phone || '',
+      address: s.address || '',
+      opening_weight_balance: s.opening_weight_balance ?? '',
+      opening_money_balance: s.opening_money_balance ?? '',
+      has_sales_mode: Boolean(s.has_sales_mode),
+      notes: s.notes || '',
+    });
+    setIsSupModalOpen(true);
   };
 
   const handleSaveTx = async (e) => {
@@ -202,15 +228,80 @@ const FactoryExtrusionPage = () => {
         operation_total: txForm.operation_total !== '' ? parseFloat(txForm.operation_total) : computedOperationTotal,
         sale_total: txForm.sale_total !== '' ? parseFloat(txForm.sale_total) : computedSaleTotal,
       };
-      await factorySupplierService.createExtrusionTransaction(payload);
-      toast.success('تم تسجيل حركة التشغيل بنجاح');
+      if (editingTxId) {
+        await factorySupplierService.updateExtrusionTransaction(editingTxId, payload);
+        toast.success('تم تعديل حركة التشغيل بنجاح');
+      } else {
+        await factorySupplierService.createExtrusionTransaction(payload);
+        toast.success('تم تسجيل حركة التشغيل بنجاح');
+      }
       setIsTxModalOpen(false);
+      setEditingTxId(null);
       loadSuppliers();
       if (activeTab === 'ledger') loadLedger();
     } catch (err) {
       toast.error(err.response?.data?.message || 'تعذر حفظ الحركة');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const openEditTx = (t) => {
+    setEditingTxId(t.id);
+    setTxForm({
+      supplier_id: String(t.supplier_id || ''),
+      date: t.date ? String(t.date).slice(0, 10) : format(new Date(), 'yyyy-MM-dd'),
+      movement_type: t.movement_type || 'raw_sent',
+      item_name: t.item_name || '',
+      raw_sent_weight: t.raw_sent_weight ?? '',
+      salsabeel_weight: t.salsabeel_weight ?? '',
+      profiles_received_weight: t.profiles_received_weight ?? '',
+      operation_price: t.operation_price ?? '',
+      operation_weight_basis: 'profiles_received',
+      operation_total: t.operation_total ?? '',
+      sale_weight: t.sale_weight ?? '',
+      sale_price: t.sale_price ?? '',
+      sale_total: t.sale_total ?? '',
+      paid_amount: t.paid_amount ?? '',
+      payment_channel: t.payment_channel || 'نقدي / الخزينة',
+      reference_number: t.reference_number || '',
+      directed_to: t.directed_to || '',
+      notes: t.notes || '',
+      sync_to_expense: false,
+    });
+    setIsTxModalOpen(true);
+  };
+
+  const handleConfirmReclassify = async (e) => {
+    e.preventDefault();
+    if (!reclassifyModal) return;
+    setReclassifying(true);
+    try {
+      const payload =
+        reclassifyModal.mode === 'sup'
+          ? {
+              source_role: 'extrusion',
+              source_profile_id: reclassifyModal.id,
+              all_for_source: true,
+              target_role: reclassifyModal.targetRole,
+              deactivate_empty_source: true,
+            }
+          : {
+              source_role: 'extrusion',
+              transaction_ids: [reclassifyModal.id],
+              all_for_source: false,
+              target_role: reclassifyModal.targetRole,
+              deactivate_empty_source: true,
+            };
+      const res = await factoryPartiesService.reclassifyRecords(payload);
+      toast.success(res.message || 'تم النقل بنجاح');
+      setReclassifyModal(null);
+      loadSuppliers();
+      if (activeTab === 'ledger') loadLedger();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'تعذر النقل');
+    } finally {
+      setReclassifying(false);
     }
   };
 
@@ -345,11 +436,11 @@ const FactoryExtrusionPage = () => {
             <Printer size={16} /> طباعة
           </button>
           {activeTab === 'balances' ? (
-            <button className="btn btn-primary" onClick={() => { setSupForm(EMPTY_EXT_SUP); setIsSupModalOpen(true); }}>
+            <button className="btn btn-primary" onClick={() => { setEditingSupId(null); setSupForm(EMPTY_EXT_SUP); setIsSupModalOpen(true); }}>
               <Plus size={18} /> إضافة مصنع تشغيل
             </button>
           ) : (
-            <button className="btn btn-primary" onClick={() => { setTxForm(createEmptyExtTx(txSupplierId !== 'all' ? txSupplierId : '')); setIsTxModalOpen(true); }}>
+            <button className="btn btn-primary" onClick={() => { setEditingTxId(null); setTxForm(createEmptyExtTx(txSupplierId !== 'all' ? txSupplierId : '')); setIsTxModalOpen(true); }}>
               <Plus size={18} /> تسجيل حركة تشغيل
             </button>
           )}
@@ -419,26 +510,28 @@ const FactoryExtrusionPage = () => {
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: '0.84rem' }}>
                 <thead>
                   <tr style={{ background: 'var(--bg)', borderBottom: '2px solid var(--border)' }}>
-                    <th style={{ padding: '11px 10px' }}>#</th>
+                    <th style={{ padding: '11px 10px' }}>كود العميل</th>
                     <th style={{ padding: '11px 10px' }}>مصنع التشغيل</th>
-                    <th style={{ padding: '11px 10px' }}>خام مرسل (كجم)</th>
-                    <th style={{ padding: '11px 10px' }}>قطاعات مستلمة (كجم)</th>
-                    <th style={{ padding: '11px 10px' }}>الرصيد المتبقي خام</th>
+                    <th style={{ padding: '11px 10px' }}>الكمية الواردة (خام)</th>
+                    <th style={{ padding: '11px 10px' }}>الكمية المنصرفة (قطاعات)</th>
+                    <th style={{ padding: '11px 10px' }}>الكمية المتبقية</th>
                     <th style={{ padding: '11px 10px' }}>أول مدة مالي</th>
-                    <th style={{ padding: '11px 10px' }}>قيمة التشغيل</th>
-                    <th style={{ padding: '11px 10px' }}>المبيعات</th>
-                    <th style={{ padding: '11px 10px' }}>المدفوع</th>
-                    <th style={{ padding: '11px 10px' }}>الرصيد المالي</th>
+                    <th style={{ padding: '11px 10px' }}>إجمالي قيمة التشغيل</th>
+                    <th style={{ padding: '11px 10px' }}>قيمة المبيعات</th>
+                    <th style={{ padding: '11px 10px' }}>المسدد (المدفوع)</th>
+                    <th style={{ padding: '11px 10px', color: '#16A34A' }}>لينا (مدين)</th>
+                    <th style={{ padding: '11px 10px', color: '#DC2626' }}>علينا (دائن)</th>
                     <th className="no-print" style={{ padding: '11px 10px' }}>إجراءات</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredSuppliers.map((s, i) => {
-                    const bal = Number(s.net_money_balance || 0);
                     const remW = Number(s.remaining_weight || 0);
+                    const recAmt = Number(s.receivable_amount || 0);
+                    const payAmt = Number(s.payable_amount || 0);
                     return (
                       <tr key={s.id} style={{ borderBottom: '1px solid var(--border)' }}>
-                        <td style={{ padding: '10px' }}>{s.supplier_code || i + 1}</td>
+                        <td style={{ padding: '10px', fontWeight: 700 }}>{s.supplier_code || i + 1}</td>
                         <td style={{ padding: '10px' }}>
                           <div style={{ fontWeight: 800 }}>{s.name}</div>
                           {s.has_sales_mode && (
@@ -447,8 +540,8 @@ const FactoryExtrusionPage = () => {
                             </span>
                           )}
                         </td>
-                        <td style={{ padding: '10px', color: '#0284C7', fontWeight: 700 }}>{fmt(s.total_raw_sent, 1)}</td>
-                        <td style={{ padding: '10px', color: '#16A34A', fontWeight: 700 }}>{fmt(s.total_profiles_received, 1)}</td>
+                        <td style={{ padding: '10px', color: '#0284C7', fontWeight: 700 }}>{fmt(s.total_raw_sent, 2)}</td>
+                        <td style={{ padding: '10px', color: '#16A34A', fontWeight: 700 }}>{fmt(s.total_profiles_received, 2)}</td>
                         <td style={{ padding: '10px', fontWeight: 800, color: remW > 0.01 ? '#D97706' : remW < -0.01 ? '#DC2626' : 'var(--text-muted)' }}>
                           {fmt(remW, 2)} كجم
                         </td>
@@ -456,18 +549,27 @@ const FactoryExtrusionPage = () => {
                         <td style={{ padding: '10px', fontWeight: 700 }}>{fmt(s.total_operation_cost)}</td>
                         <td style={{ padding: '10px', color: '#D97706', fontWeight: 700 }}>{Number(s.total_sales || 0) !== 0 ? fmt(s.total_sales) : '-'}</td>
                         <td style={{ padding: '10px', color: '#7C3AED', fontWeight: 700 }}>{fmt(s.total_paid)}</td>
-                        <td style={{ padding: '10px' }}>
-                          <div style={{ fontWeight: 800, color: bal > 0.01 ? '#DC2626' : bal < -0.01 ? '#16A34A' : 'var(--text-muted)' }}>
-                            {fmt(Math.abs(bal))} ج.م
-                          </div>
-                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                            {bal > 0.01 ? 'علينا (دائن)' : bal < -0.01 ? 'لينا (مدين)' : 'خالص'}
-                          </div>
-                        </td>
+                        <td style={{ padding: '10px', color: '#16A34A', fontWeight: 800 }}>{recAmt > 0.01 ? fmt(recAmt) : '-'}</td>
+                        <td style={{ padding: '10px', color: '#DC2626', fontWeight: 800 }}>{payAmt > 0.01 ? fmt(payAmt) : '-'}</td>
                         <td className="no-print" style={{ padding: '10px' }}>
                           <div style={{ display: 'flex', gap: 6 }}>
                             <button className="btn btn-outline btn-sm" onClick={() => openLedgerForSupplier(s.id)}>
                               <BookOpen size={14} /> كشف حساب
+                            </button>
+                            <button
+                              className="btn btn-outline btn-sm"
+                              title="تعديل بيانات المصنع"
+                              onClick={() => openEditSupplier(s)}
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                            <button
+                              className="btn btn-outline btn-sm"
+                              style={{ color: '#B45309', borderColor: '#FDE68A' }}
+                              title="نقل الحساب لقسم آخر"
+                              onClick={() => setReclassifyModal({ mode: 'sup', id: s.id, label: `كامل حساب "${s.name}" مع حركاته`, targetRole: 'customer_sections' })}
+                            >
+                              <ArrowLeftRight size={14} />
                             </button>
                             <button
                               className="btn btn-outline btn-sm"
@@ -482,6 +584,21 @@ const FactoryExtrusionPage = () => {
                     );
                   })}
                 </tbody>
+                <tfoot>
+                  <tr style={{ background: '#F8FAFC', borderTop: '2px solid var(--border)', fontWeight: 800 }}>
+                    <td style={{ padding: '11px 10px' }} colSpan={2}>الإجمالي ({filteredSuppliers.length} مصنع)</td>
+                    <td style={{ padding: '11px 10px', color: '#0284C7' }}>{fmt(filteredSuppliers.reduce((s, r) => s + Number(r.total_raw_sent || 0), 0), 2)}</td>
+                    <td style={{ padding: '11px 10px', color: '#16A34A' }}>{fmt(filteredSuppliers.reduce((s, r) => s + Number(r.total_profiles_received || 0), 0), 2)}</td>
+                    <td style={{ padding: '11px 10px', color: '#D97706' }}>{fmt(filteredSuppliers.reduce((s, r) => s + Number(r.remaining_weight || 0), 0), 2)} كجم</td>
+                    <td style={{ padding: '11px 10px' }}>{fmt(filteredSuppliers.reduce((s, r) => s + Number(r.opening_money_balance || 0), 0))}</td>
+                    <td style={{ padding: '11px 10px' }}>{fmt(filteredSuppliers.reduce((s, r) => s + Number(r.total_operation_cost || 0), 0))}</td>
+                    <td style={{ padding: '11px 10px', color: '#D97706' }}>{fmt(filteredSuppliers.reduce((s, r) => s + Number(r.total_sales || 0), 0))}</td>
+                    <td style={{ padding: '11px 10px', color: '#7C3AED' }}>{fmt(filteredSuppliers.reduce((s, r) => s + Number(r.total_paid || 0), 0))}</td>
+                    <td style={{ padding: '11px 10px', color: '#16A34A' }}>{fmt(filteredSuppliers.reduce((s, r) => s + Number(r.receivable_amount || 0), 0))}</td>
+                    <td style={{ padding: '11px 10px', color: '#DC2626' }}>{fmt(filteredSuppliers.reduce((s, r) => s + Number(r.payable_amount || 0), 0))}</td>
+                    <td className="no-print" />
+                  </tr>
+                </tfoot>
               </table>
             )}
           </div>
@@ -552,7 +669,7 @@ const FactoryExtrusionPage = () => {
                       <th style={{ padding: '10px 8px' }}>المدفوع</th>
                       <th style={{ padding: '10px 8px' }}>الرصيد المالي</th>
                       <th style={{ padding: '10px 8px' }}>التوجيه والملاحظات</th>
-                      <th className="no-print" style={{ padding: '10px 8px' }}>حذف</th>
+                      <th className="no-print" style={{ padding: '10px 8px' }}>إجراءات</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -607,6 +724,22 @@ const FactoryExtrusionPage = () => {
                               )}
                               <button
                                 className="btn btn-outline btn-sm"
+                                style={{ padding: '3px 6px' }}
+                                title="تعديل الحركة"
+                                onClick={() => openEditTx(t)}
+                              >
+                                <Edit2 size={13} />
+                              </button>
+                              <button
+                                className="btn btn-outline btn-sm"
+                                style={{ padding: '3px 6px', color: '#B45309', borderColor: '#FDE68A' }}
+                                title="نقل الحركة لقسم آخر"
+                                onClick={() => setReclassifyModal({ mode: 'tx', id: t.id, label: `حركة "${t.supplier_name}" بتاريخ ${fmtDate(t.date)}`, targetRole: 'customer_sections' })}
+                              >
+                                <ArrowLeftRight size={13} />
+                              </button>
+                              <button
+                                className="btn btn-outline btn-sm"
                                 style={{ padding: '3px 6px', color: '#DC2626' }}
                                 onClick={() => setDeleteTarget({ type: 'tx', id: t.id, label: `حركة ${t.supplier_name} بتاريخ ${fmtDate(t.date)}` })}
                               >
@@ -645,8 +778,8 @@ const FactoryExtrusionPage = () => {
         </>
       )}
 
-      {/* ADD SUPPLIER MODAL */}
-      <Modal isOpen={isSupModalOpen} onClose={() => setIsSupModalOpen(false)} title="إضافة مصنع / مورد تشغيل قطاعات" maxWidth="540px">
+      {/* ADD/EDIT SUPPLIER MODAL */}
+      <Modal isOpen={isSupModalOpen} onClose={() => { setIsSupModalOpen(false); setEditingSupId(null); }} title={editingSupId ? 'تعديل مصنع / مورد تشغيل قطاعات' : 'إضافة مصنع / مورد تشغيل قطاعات'} maxWidth="540px">
         <form onSubmit={handleSaveSupplier} style={{ display: 'grid', gap: 12 }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
             <div>
@@ -694,7 +827,7 @@ const FactoryExtrusionPage = () => {
       </Modal>
 
       {/* ADD TRANSACTION MODAL */}
-      <Modal isOpen={isTxModalOpen} onClose={() => setIsTxModalOpen(false)} title="تسجيل حركة مصنع تشغيل قطاعات" maxWidth="680px">
+      <Modal isOpen={isTxModalOpen} onClose={() => { setIsTxModalOpen(false); setEditingTxId(null); }} title={editingTxId ? 'تعديل حركة مصنع تشغيل قطاعات' : 'تسجيل حركة مصنع تشغيل قطاعات'} maxWidth="680px">
         <form onSubmit={handleSaveTx} style={{ display: 'grid', gap: 12 }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 1fr', gap: 10 }}>
             <div>
@@ -849,6 +982,40 @@ const FactoryExtrusionPage = () => {
         title="تأكيد الحذف"
         message={`هل أنت متأكد من حذف "${deleteTarget?.label}"؟ لا يمكن التراجع عن هذا الإجراء.`}
       />
+
+      {/* Reclassify Modal */}
+      <Modal
+        isOpen={!!reclassifyModal}
+        onClose={() => setReclassifyModal(null)}
+        title="نقل إلى قسم آخر"
+        maxWidth="480px"
+      >
+        {reclassifyModal && (
+          <form onSubmit={handleConfirmReclassify} style={{ display: 'grid', gap: 12 }}>
+            <div style={{ background: '#FFF7ED', border: '1px solid #FDBA74', borderRadius: 10, padding: 10, fontSize: '0.84rem', color: '#9A3412' }}>
+              <strong>النطاق:</strong> {reclassifyModal.label}
+            </div>
+            <div>
+              <label className="form-label">القسم الهدف</label>
+              <select
+                className="form-input"
+                value={reclassifyModal.targetRole}
+                onChange={(e) => setReclassifyModal((p) => ({ ...p, targetRole: e.target.value }))}
+              >
+                <option value="customer_sections">عملاء قطاعات الإدارة</option>
+                <option value="customer_management">حسابات عملاء الإدارة</option>
+                <option value="supplier">موردين الخامات</option>
+              </select>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn btn-outline" onClick={() => setReclassifyModal(null)}>إلغاء</button>
+              <button type="submit" className="btn btn-primary" disabled={reclassifying}>
+                {reclassifying ? 'جاري النقل...' : 'تأكيد النقل'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };

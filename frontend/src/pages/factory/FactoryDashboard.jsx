@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Landmark, Receipt, HandCoins, ArrowLeftRight, Package, Users, Truck, Flame, Fuel, RefreshCw, ArrowUpRight, ArrowDownLeft
+  Landmark, Receipt, HandCoins, ArrowLeftRight, Package, Users, Truck, Flame, Fuel, RefreshCw, ArrowUpRight, ArrowDownLeft, RotateCcw, AlertTriangle
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import { factoryReportsService } from '../../services/factoryReports.service';
+import Modal from '../../components/common/Modal';
 
 const fmt = (n, d = 2) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 
@@ -21,6 +22,8 @@ const FactoryDashboard = () => {
   const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [isResetModalOpen, setIsResetModalOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
   const loadStats = useCallback(async () => {
     setLoading(true);
@@ -37,6 +40,21 @@ const FactoryDashboard = () => {
   useEffect(() => {
     loadStats();
   }, [loadStats]);
+
+  const handleResetBranch = async (e) => {
+    e.preventDefault();
+    setResetting(true);
+    try {
+      const res = await factoryReportsService.resetBranchData({ confirmed: true });
+      toast.success(res.message || 'تمت إعادة تهيئة بيانات فرع المصنع بنجاح');
+      setIsResetModalOpen(false);
+      await loadStats();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'تعذر إعادة تهيئة بيانات الفرع');
+    } finally {
+      setResetting(false);
+    }
+  };
 
   if (loading && !data) {
     return (
@@ -63,9 +81,19 @@ const FactoryDashboard = () => {
           <h1 className="page-title">مرحباً، {user?.full_name || 'مسؤول المصنع'}</h1>
           <p className="page-subtitle">ملخص تنفيذي شامل لفرع المصنع: الخزينة، التشغيل، المخزن، العملاء، الموردين، والتحويلات</p>
         </div>
-        <button className="btn btn-outline btn-sm no-print" onClick={loadStats} disabled={loading}>
-          <RefreshCw size={15} /> تحديث
-        </button>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }} className="no-print">
+          <button className="btn btn-outline btn-sm" onClick={loadStats} disabled={loading}>
+            <RefreshCw size={15} /> تحديث
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            style={{ color: '#DC2626', borderColor: '#FCA5A5', background: '#FEF2F2' }}
+            onClick={() => setIsResetModalOpen(true)}
+          >
+            <RotateCcw size={15} /> إعادة تهيئة
+          </button>
+        </div>
       </div>
 
       {/* Row 1: Treasury, Expenses, Custody, Transfers, Inventory */}
@@ -225,6 +253,44 @@ const FactoryDashboard = () => {
           </div>
         )}
       </div>
+
+      {/* Reset Factory Branch Modal */}
+      <Modal
+        isOpen={isResetModalOpen}
+        onClose={() => { if (!resetting) setIsResetModalOpen(false); }}
+        title="إعادة تهيئة بيانات فرع المصنع"
+        maxWidth="520px"
+      >
+        <form onSubmit={handleResetBranch} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ background: '#FEF2F2', border: '1px solid #FCA5A5', borderRadius: 10, padding: 14, color: '#991B1B', fontSize: '0.86rem', lineHeight: 1.7 }}>
+            <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, fontSize: '0.95rem' }}>
+              <AlertTriangle size={18} /> تنبيه هام: حذف نهائي لبيانات فرع المصنع فقط
+            </div>
+            <ul style={{ margin: 0, paddingRight: 18 }}>
+              <li>سيتم مسح كافة حركات وأرصدة <strong>فرع المصنع فقط</strong> (العملاء، الموردين، التشغيل، الموازين، النولون، الأفران، المخزن، المبيعات، المشتريات، الخزينة، العهد، المصروفات، وسجل الاستيراد).</li>
+              <li><strong>لن تتأثر</strong> نهائياً بيانات الفروع الأخرى (<strong>الفؤاد</strong> و<strong>الفتح</strong>) ولا حساب <strong>المدير العام</strong> ولا التحويلات المتبادلة بين الفروع أو تذاكر الدعم الفني أو حسابات الدخول.</li>
+            </ul>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button type="button" className="btn btn-outline" disabled={resetting} onClick={() => setIsResetModalOpen(false)}>
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              className="btn"
+              disabled={resetting}
+              style={{
+                background: '#DC2626',
+                color: '#fff',
+                opacity: resetting ? 0.65 : 1,
+              }}
+            >
+              {resetting ? 'جاري إعادة التهيئة...' : 'تأكيد إعادة التهيئة النهائي'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

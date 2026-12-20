@@ -276,11 +276,11 @@ const FactoryProductionPage = () => {
           <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#16A34A' }}>{fmt(summary.total_ingots_output, 1)}</div>
         </div>
         <div className="card" style={{ padding: '14px 16px' }}>
-          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>المفترض حسب النسب (كجم)</div>
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>المخرجات المتوقعة (كجم)</div>
           <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#7C3AED' }}>{fmt(summary.total_expected_output, 2)}</div>
         </div>
         <div className="card" style={{ padding: '14px 16px', borderRight: `4px solid ${Number(summary.total_variance) >= 0 ? '#16A34A' : '#DC2626'}` }}>
-          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>الفرق (فعلي - مفترض)</div>
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>الفرق (فعلي - متوقع)</div>
           <div style={{ fontSize: '1.25rem', fontWeight: 800, color: Number(summary.total_variance) >= 0 ? '#16A34A' : '#DC2626' }}>
             {Number(summary.total_variance) > 0 ? '+' : ''}{fmt(summary.total_variance, 2)} كجم
           </div>
@@ -333,7 +333,7 @@ const FactoryProductionPage = () => {
                     <th style={{ padding: '10px 8px' }}>تفاصيل الخامات الداخلة</th>
                     <th style={{ padding: '10px 8px' }}>إجمالي المدخلات</th>
                     <th style={{ padding: '10px 8px' }}>القوالب المنتجة</th>
-                    <th style={{ padding: '10px 8px' }}>المفترض</th>
+                    <th style={{ padding: '10px 8px' }}>المخرجات المتوقعة</th>
                     <th style={{ padding: '10px 8px' }}>الفرق</th>
                     <th style={{ padding: '10px 8px' }}>الاستخلاص</th>
                     <th className="no-print" style={{ padding: '10px 8px' }}>إجراءات</th>
@@ -408,7 +408,7 @@ const FactoryProductionPage = () => {
                   <th style={{ padding: '11px 12px' }}>#</th>
                   <th style={{ padding: '11px 12px' }}>الخامة / الصنف</th>
                   <th style={{ padding: '11px 12px' }}>صافي المدخل للتشغيل (كجم)</th>
-                  <th style={{ padding: '11px 12px' }}>المفترض إنتاجه (كجم)</th>
+                  <th style={{ padding: '11px 12px' }}>المخرجات المتوقعة (كجم)</th>
                   <th style={{ padding: '11px 12px' }}>نسبة المشاركة من الإجمالي</th>
                 </tr>
               </thead>
@@ -546,7 +546,11 @@ const FactoryProductionPage = () => {
               <span><strong>التاريخ:</strong> {fmtDate(viewingBatch.date)} ({viewingBatch.day_name || '-'})</span>
               <span><strong>الفرن:</strong> {viewingBatch.furnace_operator || '-'}</span>
               <span><strong>إجمالي المدخل:</strong> {fmt(viewingBatch.total_input_weight, 1)} كجم</span>
-              <span><strong>القوالب:</strong> {fmt(viewingBatch.ingots_output_weight, 1)} كجم</span>
+              <span><strong>القوالب المنتجة:</strong> {fmt(viewingBatch.ingots_output_weight, 1)} كجم</span>
+              <span style={{ color: '#7C3AED' }}><strong>المخرجات المتوقعة:</strong> {fmt(viewingBatch.expected_output_weight, 2)} كجم</span>
+              <span style={{ color: Number(viewingBatch.variance_weight) >= 0 ? '#16A34A' : '#DC2626' }}>
+                <strong>الفرق:</strong> {Number(viewingBatch.variance_weight) > 0 ? '+' : ''}{fmt(viewingBatch.variance_weight, 2)} كجم
+              </span>
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: '0.84rem' }}>
               <thead>
@@ -556,7 +560,7 @@ const FactoryProductionPage = () => {
                   <th style={{ padding: 8 }}>المرتجع</th>
                   <th style={{ padding: 8 }}>صافي الداخل</th>
                   <th style={{ padding: 8 }}>النسبة المدخلة</th>
-                  <th style={{ padding: 8 }}>المفترض</th>
+                  <th style={{ padding: 8 }}>المخرجات المتوقعة</th>
                 </tr>
               </thead>
               <tbody>
@@ -566,11 +570,21 @@ const FactoryProductionPage = () => {
                     <td style={{ padding: 8 }}>{fmt(it.received_weight, 1)}</td>
                     <td style={{ padding: 8 }}>{fmt(it.returned_weight, 1)}</td>
                     <td style={{ padding: 8, fontWeight: 700 }}>{fmt(it.net_input_weight, 1)}</td>
-                    <td style={{ padding: 8 }}>{it.yield_ratio !== null ? `${Number(it.yield_ratio) * 100}%` : 'بدون تحليل'}</td>
-                    <td style={{ padding: 8 }}>{fmt(it.expected_output_weight, 2)}</td>
+                    <td style={{ padding: 8 }}>{it.yield_ratio !== null ? `${Number((Number(it.yield_ratio) * 100).toFixed(2))}%` : 'بدون تحليل'}</td>
+                    <td style={{ padding: 8, fontWeight: 700, color: '#7C3AED' }}>{fmt(it.expected_output_weight, 2)}</td>
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr style={{ background: 'var(--bg)', borderTop: '2px solid var(--border)', fontWeight: 800 }}>
+                  <td style={{ padding: 8 }}>الإجمالي</td>
+                  <td style={{ padding: 8 }}>{fmt((viewingBatch.items || []).reduce((s, it) => s + Number(it.received_weight || 0), 0), 1)}</td>
+                  <td style={{ padding: 8 }}>{fmt((viewingBatch.items || []).reduce((s, it) => s + Number(it.returned_weight || 0), 0), 1)}</td>
+                  <td style={{ padding: 8 }}>{fmt((viewingBatch.items || []).reduce((s, it) => s + Number(it.net_input_weight || 0), 0), 1)}</td>
+                  <td style={{ padding: 8 }}>—</td>
+                  <td style={{ padding: 8, color: '#7C3AED' }}>{fmt(viewingBatch.expected_output_weight, 2)}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         )}

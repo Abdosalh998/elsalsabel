@@ -5,9 +5,10 @@ import { format, startOfWeek, startOfMonth, subMonths, endOfMonth } from 'date-f
 import {
   ArrowRight, TrendingUp, ShoppingCart, DollarSign, Users, Package, Wallet,
   Calendar, Search, Filter, Palette, HandCoins, ArrowLeftRight, Printer,
-  RefreshCw, CheckCircle2, Clock, RotateCcw, AlertTriangle, ShieldCheck, Flame, Truck
+  RefreshCw, CheckCircle2, Clock, RotateCcw, AlertTriangle, ShieldCheck, Flame, Truck, Eye
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import AdminTreasuryOverlay from '../../components/admin/AdminTreasuryOverlay';
 import '../../components/common/DataTable.css';
 
 const tabs = [
@@ -79,6 +80,7 @@ const AdminBranchView = () => {
   const [tabSummary, setTabSummary] = useState(null);
   const [treasury, setTreasury] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [showTreasuryOverlay, setShowTreasuryOverlay] = useState(false);
 
   // Filters
   const [dateFilter, setDateFilter] = useState('all');
@@ -245,10 +247,28 @@ const AdminBranchView = () => {
             </div>
           </div>
 
-          <div className="card" style={{ padding: 18, borderRight: '4px solid #2563eb' }}>
-            <div style={{ color: 'var(--text-muted)', fontSize: '0.82rem', fontWeight: 600 }}>رصيد الخزينة الحالي</div>
+          <div
+            className="card stat-card"
+            role="button"
+            tabIndex={0}
+            onClick={() => setShowTreasuryOverlay(true)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setShowTreasuryOverlay(true); }}
+            title="اضغط لعرض تفاصيل الرصيد بالكاش وطرق الدفع الأخرى لحظياً"
+            style={{
+              padding: 18,
+              borderRight: '4px solid #2563eb',
+              cursor: 'pointer',
+              transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+              <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem', fontWeight: 600 }}>رصيد الخزينة الحالي (كاش)</span>
+              <span style={{ fontSize: '0.7rem', color: '#2563eb', background: 'rgba(37,99,235,0.1)', padding: '2px 7px', borderRadius: 99, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                <Eye size={11} /> تفاصيل القنوات
+              </span>
+            </div>
             <div style={{ color: '#2563eb', fontWeight: 800, fontSize: '1.35rem', marginTop: 4 }}>{fmt(treasury?.net)} ج.م</div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 4 }}>السيولة الصافية المتاحة بالفرع</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 4 }}>الرصيد النقدي فقط • اضغط لعرض باقي الطرق</div>
           </div>
 
           <div className="card" style={{ padding: 18, borderRight: '4px solid #d97706' }}>
@@ -882,6 +902,15 @@ const AdminBranchView = () => {
       <div className="card" style={{ padding: activeTab === 'summary' ? 0 : 0 }}>
         {renderTable()}
       </div>
+
+      {/* Live Treasury Channels Overlay */}
+      <AdminTreasuryOverlay
+        isOpen={showTreasuryOverlay}
+        onClose={() => setShowTreasuryOverlay(false)}
+        branchId={branchId}
+        branchName={branch?.name}
+        onOpenTreasuryTab={() => setActiveTab('treasury')}
+      />
     </div>
   );
 };

@@ -40,6 +40,8 @@ import FactoryInventoryPage from './pages/factory/FactoryInventoryPage';
 import FactoryReportsPage from './pages/factory/FactoryReportsPage';
 import FactorySalesPage from './pages/factory/FactorySalesPage';
 import FactoryPurchasesPage from './pages/factory/FactoryPurchasesPage';
+import FactoryUnifiedPartiesPage from './pages/factory/FactoryUnifiedPartiesPage';
+import FactorySmartImportPage from './pages/factory/FactorySmartImportPage';
 import SupportPage from './pages/support/SupportPage';
 import ITLayout from './pages/it/ITLayout';
 import ITDashboardPage from './pages/it/ITDashboardPage';
@@ -143,6 +145,8 @@ function App() {
             <Route index element={<BranchIndexRoute />} />
             <Route path="customers" element={<CustomersPage />} />
             <Route path="factory/customers" element={<FactoryCustomersPage />} />
+            <Route path="factory/unified-parties" element={<FactoryUnifiedPartiesPage />} />
+            <Route path="factory/smart-import" element={<FactorySmartImportPage />} />
             <Route path="factory/customer-ledger" element={<FactoryCustomerLedgerPage />} />
             <Route path="factory/customer-balances" element={<FactoryCustomerBalancesPage />} />
             <Route path="factory/suppliers" element={<FactorySuppliersPage />} />

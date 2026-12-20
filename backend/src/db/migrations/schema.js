@@ -1278,6 +1278,97 @@ async function runMigrations() {
       ON CONFLICT (scope_key) DO NOTHING;
     `).catch((e) => { console.error('Phase 22 migration error:', e.message); });
 
+    // Phase 23: Factory Unified Master Parties (360° Multi-Role) + Smart Import Source Tracking
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS factory_master_parties (
+        id              SERIAL PRIMARY KEY,
+        branch_id       INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        display_name    VARCHAR(180) NOT NULL,
+        normalized_name VARCHAR(180) NOT NULL,
+        aliases         JSONB NOT NULL DEFAULT '[]'::jsonb,
+        phone           VARCHAR(40) DEFAULT '',
+        notes           TEXT DEFAULT '',
+        is_active       BOOLEAN DEFAULT true,
+        created_at      TIMESTAMPTZ DEFAULT NOW(),
+        updated_at      TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE (branch_id, normalized_name)
+      );
+      CREATE INDEX IF NOT EXISTS idx_fmp_branch ON factory_master_parties(branch_id);
+
+      CREATE TABLE IF NOT EXISTS factory_import_batches (
+        id            SERIAL PRIMARY KEY,
+        branch_id     INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        batch_label   VARCHAR(255) NOT NULL DEFAULT '',
+        files_summary JSONB NOT NULL DEFAULT '[]'::jsonb,
+        stats_json    JSONB NOT NULL DEFAULT '{}'::jsonb,
+        status        VARCHAR(20) NOT NULL DEFAULT 'committed' CHECK (status IN ('committed', 'reverted')),
+        created_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at    TIMESTAMPTZ DEFAULT NOW(),
+        reverted_at   TIMESTAMPTZ DEFAULT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_fib_branch ON factory_import_batches(branch_id);
+
+      CREATE TABLE IF NOT EXISTS factory_party_cross_settlements (
+        id              SERIAL PRIMARY KEY,
+        branch_id       INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+        master_party_id INTEGER NOT NULL REFERENCES factory_master_parties(id) ON DELETE CASCADE,
+        date            DATE NOT NULL DEFAULT CURRENT_DATE,
+        from_role       VARCHAR(20) NOT NULL CHECK (from_role IN ('customer', 'supplier', 'extrusion')),
+        to_role         VARCHAR(20) NOT NULL CHECK (to_role IN ('customer', 'supplier', 'extrusion')),
+        amount          NUMERIC(15,2) NOT NULL DEFAULT 0,
+        notes           TEXT DEFAULT '',
+        linked_txs      JSONB NOT NULL DEFAULT '[]'::jsonb,
+        created_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at      TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_fpcs_branch ON factory_party_cross_settlements(branch_id);
+      CREATE INDEX IF NOT EXISTS idx_fpcs_master ON factory_party_cross_settlements(master_party_id);
+
+      ALTER TABLE factory_customers
+        ADD COLUMN IF NOT EXISTS master_party_id INTEGER REFERENCES factory_master_parties(id) ON DELETE SET NULL;
+      ALTER TABLE factory_suppliers
+        ADD COLUMN IF NOT EXISTS master_party_id INTEGER REFERENCES factory_master_parties(id) ON DELETE SET NULL;
+      ALTER TABLE factory_extrusion_suppliers
+        ADD COLUMN IF NOT EXISTS master_party_id INTEGER REFERENCES factory_master_parties(id) ON DELETE SET NULL;
+
+      ALTER TABLE factory_customer_transactions
+        ADD COLUMN IF NOT EXISTS import_batch_id INTEGER REFERENCES factory_import_batches(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS import_source_key VARCHAR(255) DEFAULT '';
+      ALTER TABLE factory_customer_weight_matches
+        ADD COLUMN IF NOT EXISTS import_batch_id INTEGER REFERENCES factory_import_batches(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS import_source_key VARCHAR(255) DEFAULT '';
+      ALTER TABLE factory_supplier_transactions
+        ADD COLUMN IF NOT EXISTS import_batch_id INTEGER REFERENCES factory_import_batches(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS import_source_key VARCHAR(255) DEFAULT '';
+      ALTER TABLE factory_supplier_scales
+        ADD COLUMN IF NOT EXISTS import_batch_id INTEGER REFERENCES factory_import_batches(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS import_source_key VARCHAR(255) DEFAULT '';
+      ALTER TABLE factory_mold_scales
+        ADD COLUMN IF NOT EXISTS import_batch_id INTEGER REFERENCES factory_import_batches(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS import_source_key VARCHAR(255) DEFAULT '';
+      ALTER TABLE factory_pending_sorting
+        ADD COLUMN IF NOT EXISTS import_batch_id INTEGER REFERENCES factory_import_batches(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS import_source_key VARCHAR(255) DEFAULT '';
+      ALTER TABLE factory_car_freights
+        ADD COLUMN IF NOT EXISTS import_batch_id INTEGER REFERENCES factory_import_batches(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS import_source_key VARCHAR(255) DEFAULT '';
+      ALTER TABLE factory_extrusion_transactions
+        ADD COLUMN IF NOT EXISTS import_batch_id INTEGER REFERENCES factory_import_batches(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS import_source_key VARCHAR(255) DEFAULT '';
+      ALTER TABLE factory_production_batches
+        ADD COLUMN IF NOT EXISTS import_batch_id INTEGER REFERENCES factory_import_batches(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS import_source_key VARCHAR(255) DEFAULT '';
+      ALTER TABLE factory_furnace_floor_logs
+        ADD COLUMN IF NOT EXISTS import_batch_id INTEGER REFERENCES factory_import_batches(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS import_source_key VARCHAR(255) DEFAULT '';
+      ALTER TABLE factory_furnace_wages
+        ADD COLUMN IF NOT EXISTS import_batch_id INTEGER REFERENCES factory_import_batches(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS import_source_key VARCHAR(255) DEFAULT '';
+      ALTER TABLE factory_furnace_diesel
+        ADD COLUMN IF NOT EXISTS import_batch_id INTEGER REFERENCES factory_import_batches(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS import_source_key VARCHAR(255) DEFAULT '';
+    `).catch((e) => { console.error('Phase 23 (Unified Master Parties) migration error:', e.message); });
+
     console.log('✅ Migrations completed successfully.');
   } catch (err) {
     console.error('❌ Migration error:', err.message);

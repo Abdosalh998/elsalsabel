@@ -17,6 +17,7 @@ export const factorySupplierService = {
   // Scales & Mold Scales
   getScales: async (params = {}) => (await api.get('/factory/suppliers/scales', { params })).data,
   createScale: async (payload) => (await api.post('/factory/suppliers/scales', payload)).data,
+  updateScale: async (id, payload) => (await api.put(`/factory/suppliers/scales/${id}`, payload)).data,
   deleteScale: async (id) => (await api.delete(`/factory/suppliers/scales/${id}`)).data,
 
   getMoldScales: async () => (await api.get('/factory/suppliers/mold-scales')).data,
@@ -32,16 +33,19 @@ export const factorySupplierService = {
   // Car Freights
   getFreights: async () => (await api.get('/factory/suppliers/freights')).data,
   createFreight: async (payload) => (await api.post('/factory/suppliers/freights', payload)).data,
+  updateFreight: async (id, payload) => (await api.put(`/factory/suppliers/freights/${id}`, payload)).data,
   syncFreightToExpense: async (id, payload = {}) => (await api.post(`/factory/suppliers/freights/${id}/sync-expense`, payload)).data,
   deleteFreight: async (id) => (await api.delete(`/factory/suppliers/freights/${id}`)).data,
 
   // Extrusion Suppliers
   getExtrusionSuppliers: async () => (await api.get('/factory/suppliers/extrusion')).data,
   createExtrusionSupplier: async (payload) => (await api.post('/factory/suppliers/extrusion', payload)).data,
+  updateExtrusionSupplier: async (id, payload) => (await api.put(`/factory/suppliers/extrusion/${id}`, payload)).data,
   deleteExtrusionSupplier: async (id) => (await api.delete(`/factory/suppliers/extrusion/${id}`)).data,
 
   getExtrusionTransactions: async (params = {}) => (await api.get('/factory/suppliers/extrusion/transactions', { params })).data,
   createExtrusionTransaction: async (payload) => (await api.post('/factory/suppliers/extrusion/transactions', payload)).data,
+  updateExtrusionTransaction: async (txId, payload) => (await api.put(`/factory/suppliers/extrusion/transactions/${txId}`, payload)).data,
   syncExtrusionTransactionToExpense: async (txId, payload = {}) => (await api.post(`/factory/suppliers/extrusion/transactions/${txId}/sync-expense`, payload)).data,
   deleteExtrusionTransaction: async (txId) => (await api.delete(`/factory/suppliers/extrusion/transactions/${txId}`)).data,
 

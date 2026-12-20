@@ -1,18 +1,39 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { TrendingUp, ShoppingCart, DollarSign, Users, Building2, Package, ArrowLeft } from 'lucide-react';
+import { TrendingUp, ShoppingCart, DollarSign, Users, Building2, ArrowLeft, Eye } from 'lucide-react';
 import { adminService } from '../../services/admin.service';
+import AdminTreasuryOverlay from '../../components/admin/AdminTreasuryOverlay';
 import toast from 'react-hot-toast';
 
 const fmt = (n) => Number(n || 0).toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const KpiCard = ({ label, value, icon: Icon, color, sub }) => (
-  <div className="card stat-card" style={{ padding: '20px 24px', display: 'flex', alignItems: 'center', gap: '16px' }}>
+const KpiCard = ({ label, value, icon: Icon, color, sub, badge, onClick }) => (
+  <div
+    className="card stat-card"
+    onClick={onClick}
+    role={onClick ? 'button' : undefined}
+    tabIndex={onClick ? 0 : undefined}
+    onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') onClick(); } : undefined}
+    style={{
+      padding: '20px 24px',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '16px',
+      cursor: onClick ? 'pointer' : 'default',
+    }}
+  >
     <div style={{ width: 52, height: 52, borderRadius: '14px', background: color + '18', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
       <Icon size={24} color={color} />
     </div>
-    <div>
-      <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '4px', fontWeight: 600 }}>{label}</div>
+    <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: '4px' }}>
+        <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 600 }}>{label}</span>
+        {badge && (
+          <span style={{ fontSize: '0.68rem', color: '#2563eb', background: 'rgba(37,99,235,0.1)', padding: '2px 7px', borderRadius: 99, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+            <Eye size={11} /> {badge}
+          </span>
+        )}
+      </div>
       <div style={{ color: 'var(--text-primary)', fontSize: '1.5rem', fontWeight: 700 }}>{value}</div>
       {sub && <div style={{ color: 'var(--text-muted)', fontSize: '0.72rem', marginTop: '2px' }}>{sub}</div>}
     </div>
@@ -23,6 +44,7 @@ const AdminDashboard = () => {
   const [stats, setStats] = useState(null);
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [treasuryModal, setTreasuryModal] = useState({ open: false, branchId: null, branchName: '' });
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -55,7 +77,15 @@ const AdminDashboard = () => {
             <KpiCard label="إجمالي المبيعات" value={fmt(stats?.total_sales) + ' ج.م'} icon={TrendingUp} color="var(--success)" />
             <KpiCard label="إجمالي المشتريات" value={fmt(stats?.total_purchases) + ' ج.م'} icon={ShoppingCart} color="var(--warning)" />
             <KpiCard label="إجمالي المصروفات" value={fmt(stats?.total_expenses) + ' ج.م'} icon={DollarSign} color="var(--danger)" />
-            <KpiCard label="رصيد الخزينة الكلي" value={fmt(stats?.total_treasury) + ' ج.م'} icon={DollarSign} color="var(--primary)" />
+            <KpiCard
+              label="رصيد الخزينة الكلي (كاش)"
+              value={fmt(stats?.total_treasury) + ' ج.م'}
+              icon={DollarSign}
+              color="var(--primary)"
+              badge="تفاصيل القنوات"
+              sub="الكاش الفعلي فقط • اضغط لتفاصيل القنوات والفروع"
+              onClick={() => setTreasuryModal({ open: true, branchId: null, branchName: '' })}
+            />
             <KpiCard label="عدد العملاء" value={stats?.total_customers} icon={Users} color="#8b5cf6" />
             <KpiCard label="الفروع النشطة" value={stats?.branches_count} icon={Building2} color="#06b6d4" />
           </div>
@@ -96,10 +126,32 @@ const AdminDashboard = () => {
                       { label: 'المبيعات', val: fmt(branch.sales_total), color: 'var(--success)' },
                       { label: 'المشتريات', val: fmt(branch.purchases_total), color: 'var(--warning)' },
                       { label: 'المصروفات', val: fmt(branch.expenses_total), color: 'var(--danger)' },
-                      { label: 'الخزينة', val: fmt(branch.treasury_total), color: 'var(--primary)' },
-                    ].map(({ label, val, color }) => (
-                      <div key={label} style={{ background: 'var(--bg-secondary)', borderRadius: '10px', padding: '10px 12px' }}>
-                        <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginBottom: '2px' }}>{label}</div>
+                      {
+                        label: 'الخزينة (كاش)',
+                        val: fmt(branch.treasury_total),
+                        color: 'var(--primary)',
+                        isTreasury: true,
+                      },
+                    ].map(({ label, val, color, isTreasury }) => (
+                      <div
+                        key={label}
+                        onClick={isTreasury ? (e) => {
+                          e.stopPropagation();
+                          setTreasuryModal({ open: true, branchId: branch.id, branchName: branch.name });
+                        } : undefined}
+                        title={isTreasury ? 'اضغط لعرض تفصيل كاش / إنستا باي / محفظة / بنك للفرع' : undefined}
+                        style={{
+                          background: 'var(--bg-secondary)',
+                          borderRadius: '10px',
+                          padding: '10px 12px',
+                          border: isTreasury ? '1px dashed rgba(37, 99, 235, 0.35)' : '1px solid transparent',
+                          cursor: isTreasury ? 'pointer' : 'inherit',
+                        }}
+                      >
+                        <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginBottom: '2px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span>{label}</span>
+                          {isTreasury && <Eye size={12} color="var(--primary)" />}
+                        </div>
                         <div style={{ color, fontWeight: 700, fontSize: '1rem' }}>{val}</div>
                       </div>
                     ))}
@@ -119,6 +171,15 @@ const AdminDashboard = () => {
           </div>
         </>
       )}
+
+      <AdminTreasuryOverlay
+        isOpen={treasuryModal.open}
+        onClose={() => setTreasuryModal({ open: false, branchId: null, branchName: '' })}
+        branchId={treasuryModal.branchId}
+        branchName={treasuryModal.branchName}
+        onSelectBranch={(b) => setTreasuryModal({ open: true, branchId: b.id, branchName: b.name })}
+        onOpenTreasuryTab={treasuryModal.branchId ? () => navigate(`/admin/branches/${treasuryModal.branchId}`) : null}
+      />
     </div>
   );
 };

@@ -3,6 +3,7 @@ import api from './api';
 export const adminService = {
   // Stats
   getStats: () => api.get('/admin/stats').then(r => r.data),
+  getTreasuryOverview: () => api.get('/admin/treasury-overview').then(r => r.data),
 
   // Branches
   getBranches: () => api.get('/admin/branches').then(r => r.data),
@@ -20,6 +21,7 @@ export const adminService = {
   getBranchSummary: (branchId, params) => api.get(`/admin/branches/${branchId}/summary`, { params }).then(r => r.data),
   getBranchSales: (branchId, params) => api.get(`/admin/branches/${branchId}/sales`, { params }).then(r => r.data),
   getBranchTreasury: (branchId, params) => api.get(`/admin/branches/${branchId}/treasury`, { params }).then(r => r.data),
+  getBranchTreasuryBreakdown: (branchId) => api.get(`/admin/branches/${branchId}/treasury-breakdown`).then(r => r.data),
   getBranchCustomers: (branchId, params) => api.get(`/admin/branches/${branchId}/customers`, { params }).then(r => r.data),
   getBranchPurchases: (branchId, params) => api.get(`/admin/branches/${branchId}/purchases`, { params }).then(r => r.data),
   getBranchExpenses: (branchId, params) => api.get(`/admin/branches/${branchId}/expenses`, { params }).then(r => r.data),

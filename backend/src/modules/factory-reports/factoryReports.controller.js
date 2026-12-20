@@ -1,5 +1,5 @@
 const pool = require('../../config/db');
-const { sendSuccess, getEffectiveBranchId } = require('../../utils/helpers');
+const { sendSuccess, sendError, getEffectiveBranchId } = require('../../utils/helpers');
 const { getCurrentTreasuryBalance } = require('../treasury/treasury.controller');
 
 const num = (v) => {
@@ -1627,8 +1627,119 @@ const getFactoryModuleReport = async (req, res, next) => {
   }
 };
 
+/**
+ * POST /api/factory/reports/reset-branch
+ * Permanently resets ONLY the Factory branch operational data (branch_type = 'factory'),
+ * strictly leaving all trading branches (الفؤاد / الفتح), users, branches, cross-branch transfers,
+ * and IT support data completely untouched.
+ */
+const resetFactoryBranchData = async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    let targetBranchId = getEffectiveBranchId(req);
+    if (!targetBranchId && req.user?.role === 'admin') {
+      const fb = await client.query(`SELECT id FROM branches WHERE branch_type = 'factory' ORDER BY id ASC LIMIT 1`);
+      targetBranchId = fb.rows[0]?.id || null;
+    }
+
+    if (!targetBranchId) {
+      return sendError(res, 'لم يتم تحديد فرع المصنع', 400);
+    }
+
+    await client.query('BEGIN');
+
+    const bCheck = await client.query(`SELECT id, name, branch_type FROM branches WHERE id = $1`, [targetBranchId]);
+    if (bCheck.rows.length === 0 || bCheck.rows[0].branch_type !== 'factory') {
+      await client.query('ROLLBACK');
+      return sendError(res, 'إعادة التهيئة مسموحة لفرع المصنع فقط لحماية الفروع الأخرى والمدير العام', 403);
+    }
+
+    // Release any cross-branch transfer_items FK pointing to factory inventory without touching transfers
+    await client.query(
+      `UPDATE transfer_items SET inventory_id = NULL WHERE inventory_id IN (SELECT id FROM inventory WHERE branch_id = $1)`,
+      [targetBranchId]
+    );
+
+    const tablesInOrder = [
+      'factory_party_cross_settlements',
+      'factory_customer_weight_matches',
+      'factory_customer_transactions',
+      'factory_customer_items',
+      'factory_customers',
+      'factory_supplier_transactions',
+      'factory_supplier_scales',
+      'factory_mold_scales',
+      'factory_pending_sorting',
+      'factory_car_freights',
+      'factory_suppliers',
+      'factory_extrusion_transactions',
+      'factory_extrusion_suppliers',
+      'factory_production_batch_items',
+      'factory_production_batches',
+      'factory_production_materials',
+      'factory_furnace_floor_logs',
+      'factory_furnace_wages',
+      'factory_furnace_diesel',
+      'factory_sales',
+      'factory_purchases',
+      'factory_inventory_movements',
+      'factory_import_batches',
+      'factory_master_parties',
+      'stocktake_items',
+      'stocktakes',
+      'jard_movements',
+      'jard',
+      'inventory_supplies',
+      'sale_payments',
+      'sale_items',
+      'returns',
+      'sales',
+      'purchases',
+      'coloring_orders',
+      'custody_transfers',
+      'custodies',
+      'treasury_channel_transfers',
+      'expenses',
+      'treasury',
+      'customer_balance_adjustments',
+      'customer_balances',
+      'customers',
+      'inventory',
+      'inventory_sections',
+    ];
+
+    const details = {};
+    let totalDeleted = 0;
+    for (const tbl of tablesInOrder) {
+      const delRes = await client.query(`DELETE FROM ${tbl} WHERE branch_id = $1`, [targetBranchId]);
+      const count = delRes.rowCount || 0;
+      if (count > 0) details[tbl] = count;
+      totalDeleted += count;
+    }
+
+    await client.query('COMMIT');
+    return sendSuccess(
+      res,
+      {
+        branch_id: targetBranchId,
+        branch_name: bCheck.rows[0].name,
+        deleted_rows: totalDeleted,
+        details,
+      },
+      200,
+      `تمت إعادة تهيئة بيانات فرع «${bCheck.rows[0].name}» بنجاح (${totalDeleted} سجل)`
+    );
+  } catch (err) {
+    await client.query('ROLLBACK');
+    next(err);
+  } finally {
+    client.release();
+  }
+};
+
 module.exports = {
   getFactoryDashboard,
   getFactoryComprehensiveReport,
   getFactoryModuleReport,
+  resetFactoryBranchData,
 };

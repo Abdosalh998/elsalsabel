@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  BookOpen, Plus, Search, FileSpreadsheet, Printer, Edit, Trash2, Filter, ArrowUpDown
+  BookOpen, Plus, Search, FileSpreadsheet, Printer, Edit, Trash2, Filter, ArrowUpDown, ArrowLeftRight
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 import * as XLSX from 'xlsx';
 import { factoryCustomerService } from '../../services/factoryCustomer.service';
+import { factoryPartiesService } from '../../services/factoryParties.service';
 import Modal from '../../components/common/Modal';
 import ConfirmModal from '../../components/common/ConfirmModal';
 
@@ -92,6 +93,9 @@ const FactoryCustomerLedgerPage = () => {
 
   // Delete confirm
   const [deleteTx, setDeleteTx] = useState(null);
+  const [selectedTxIds, setSelectedTxIds] = useState([]);
+  const [reclassifyModal, setReclassifyModal] = useState(null); // { mode: 'rows'|'customer', ids: [], profileId?, label, targetRole: 'extrusion' }
+  const [reclassifying, setReclassifying] = useState(false);
 
   const loadMasterData = useCallback(async () => {
     try {
@@ -247,6 +251,51 @@ const FactoryCustomerLedgerPage = () => {
     }
   };
 
+  const toggleSelectTx = (id) => {
+    setSelectedTxIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleSelectAllTx = () => {
+    if (selectedTxIds.length === transactions.length && transactions.length > 0) {
+      setSelectedTxIds([]);
+    } else {
+      setSelectedTxIds(transactions.map((t) => t.id));
+    }
+  };
+
+  const handleConfirmReclassify = async (e) => {
+    e.preventDefault();
+    if (!reclassifyModal) return;
+    setReclassifying(true);
+    try {
+      const payload =
+        reclassifyModal.mode === 'customer'
+          ? {
+              source_role: 'customer',
+              source_profile_id: reclassifyModal.profileId,
+              all_for_source: true,
+              target_role: reclassifyModal.targetRole,
+              deactivate_empty_source: true,
+            }
+          : {
+              source_role: 'customer',
+              transaction_ids: reclassifyModal.ids,
+              all_for_source: false,
+              target_role: reclassifyModal.targetRole,
+              deactivate_empty_source: true,
+            };
+      const res = await factoryPartiesService.reclassifyRecords(payload);
+      toast.success(res.message || 'تم النقل وإعادة التصنيف بنجاح');
+      setReclassifyModal(null);
+      setSelectedTxIds([]);
+      await Promise.all([loadMasterData(), loadLedger()]);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'تعذر نقل الحركات');
+    } finally {
+      setReclassifying(false);
+    }
+  };
+
   const handleExportExcel = () => {
     const rows = transactions.map((t) => ({
       'الكود': t.customer_code || '-',
@@ -324,6 +373,49 @@ const FactoryCustomerLedgerPage = () => {
                 {Number(selectedCustomerInfo.current_balance) > 0.005 ? '(لنا - مدين)' : Number(selectedCustomerInfo.current_balance) < -0.005 ? '(علينا - دائن)' : '(خالص)'}
               </strong>
             </div>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm no-print"
+              style={{ borderColor: '#F59E0B', color: '#B45309', alignSelf: 'center' }}
+              onClick={() =>
+                setReclassifyModal({
+                  mode: 'customer',
+                  profileId: selectedCustomerInfo.id,
+                  label: `كامل حساب العميل "${selectedCustomerInfo.name}" مع رصيد أول المدة وجميع الحركات`,
+                  targetRole: selectedCustomerInfo.account_category === 'management' ? 'customer_sections' : 'extrusion',
+                })
+              }
+            >
+              <ArrowLeftRight size={14} /> نقل الحساب لقسم آخر
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Selection Action Bar */}
+      {selectedTxIds.length > 0 && (
+        <div className="card no-print" style={{ padding: '10px 16px', marginBottom: 14, background: '#FFF7ED', border: '1px solid #FDBA74', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <span style={{ fontWeight: 700, color: '#9A3412', fontSize: '0.9rem' }}>
+            تم تحديد {selectedTxIds.length} حركة
+          </span>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() =>
+                setReclassifyModal({
+                  mode: 'rows',
+                  ids: selectedTxIds,
+                  label: `عدد ${selectedTxIds.length} حركة محددة`,
+                  targetRole: category === 'management' ? 'customer_sections' : 'extrusion',
+                })
+              }
+            >
+              <ArrowLeftRight size={14} /> نقل المحدد لقسم آخر
+            </button>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setSelectedTxIds([])}>
+              إلغاء التحديد
+            </button>
           </div>
         </div>
       )}
@@ -406,6 +498,14 @@ const FactoryCustomerLedgerPage = () => {
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: '0.84rem' }}>
               <thead>
                 <tr style={{ background: 'var(--bg)', borderBottom: '2px solid var(--border)' }}>
+                  <th className="no-print" style={{ padding: '10px 8px', width: 32 }}>
+                    <input
+                      type="checkbox"
+                      checked={transactions.length > 0 && selectedTxIds.length === transactions.length}
+                      onChange={toggleSelectAllTx}
+                      title="تحديد الكل"
+                    />
+                  </th>
                   <th style={{ padding: '10px 10px' }}>التاريخ</th>
                   <th style={{ padding: '10px 10px' }}>العميل</th>
                   <th style={{ padding: '10px 10px' }}>السند</th>
@@ -425,7 +525,14 @@ const FactoryCustomerLedgerPage = () => {
                 {transactions.map((t) => {
                   const vt = VOUCHER_TYPES[t.voucher_type] || VOUCHER_TYPES.credit_sale;
                   return (
-                    <tr key={t.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                    <tr key={t.id} style={{ borderBottom: '1px solid var(--border)', background: selectedTxIds.includes(t.id) ? '#FFFBEB' : undefined }}>
+                      <td className="no-print" style={{ padding: '10px 8px' }}>
+                        <input
+                          type="checkbox"
+                          checked={selectedTxIds.includes(t.id)}
+                          onChange={() => toggleSelectTx(t.id)}
+                        />
+                      </td>
                       <td style={{ padding: '10px 10px', whiteSpace: 'nowrap' }}>{fmtDate(t.date)}</td>
                       <td style={{ padding: '10px 10px', fontWeight: 700 }}>
                         <div>{t.customer_name}</div>
@@ -499,6 +606,22 @@ const FactoryCustomerLedgerPage = () => {
                               </button>
                             )
                           )}
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            style={{ padding: '4px 7px', color: '#B45309', borderColor: '#FDE68A' }}
+                            title="نقل الحركة لقسم آخر"
+                            onClick={() =>
+                              setReclassifyModal({
+                                mode: 'rows',
+                                ids: [t.id],
+                                label: `حركة العميل "${t.customer_name}" بتاريخ ${fmtDate(t.date)}`,
+                                targetRole: t.account_category === 'management' ? 'customer_sections' : 'extrusion',
+                              })
+                            }
+                          >
+                            <ArrowLeftRight size={13} />
+                          </button>
                           <button className="btn btn-outline btn-sm" style={{ padding: '4px 7px' }} onClick={() => openEditTx(t)}>
                             <Edit size={13} />
                           </button>
@@ -712,6 +835,44 @@ const FactoryCustomerLedgerPage = () => {
         title="حذف حركة"
         message={`هل أنت متأكد من حذف هذه الحركة للعميل "${deleteTx?.customer_name}"؟`}
       />
+
+      {/* Reclassify / Move Modal */}
+      <Modal
+        isOpen={!!reclassifyModal}
+        onClose={() => setReclassifyModal(null)}
+        title="نقل حركات أو حساب إلى قسم آخر"
+        maxWidth="500px"
+      >
+        {reclassifyModal && (
+          <form onSubmit={handleConfirmReclassify} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ background: '#FFF7ED', border: '1px solid #FDBA74', borderRadius: 10, padding: 12, fontSize: '0.86rem', color: '#9A3412' }}>
+              <strong>النطاق المحدد للنقل:</strong> {reclassifyModal.label}
+              <div style={{ marginTop: 4, fontSize: '0.78rem' }}>
+                سيتم نقل السجلات إلى القسم المختار وربطها بنفس ملف الشخص الموحّد تلقائياً دون فقدان أي بيانات.
+              </div>
+            </div>
+            <div className="form-group">
+              <label className="form-label">القسم الهدف (نقل إلى)</label>
+              <select
+                className="form-input"
+                value={reclassifyModal.targetRole}
+                onChange={(e) => setReclassifyModal((p) => ({ ...p, targetRole: e.target.value }))}
+              >
+                <option value="customer_sections">عملاء قطاعات الإدارة</option>
+                <option value="customer_management">حسابات عملاء الإدارة</option>
+                <option value="extrusion">تشغيل القطاعات (المكابس)</option>
+                <option value="supplier">موردين الخامات</option>
+              </select>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button type="button" className="btn btn-outline" onClick={() => setReclassifyModal(null)}>إلغاء</button>
+              <button type="submit" className="btn btn-primary" disabled={reclassifying}>
+                {reclassifying ? 'جارٍ النقل...' : 'تأكيد النقل الآن'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };

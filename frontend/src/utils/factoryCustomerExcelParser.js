@@ -1,65 +1,7 @@
 import * as XLSX from 'xlsx';
+import { cleanStr, toNum, toIsoDate, inferChannel, extractRef, normAr } from './smartFactoryExcelEngine';
 
-const cleanStr = (v) => String(v ?? '').replace(/\u0640+/g, '').replace(/\s+/g, ' ').trim();
-const toNum = (v) => {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
-  const s = String(v ?? '').replace(/,/g, '').trim();
-  if (!s || s === '-') return 0;
-  const n = Number(s);
-  return Number.isFinite(n) ? n : 0;
-};
-
-const toIsoDate = (val) => {
-  if (!val) return new Date().toISOString().slice(0, 10);
-  if (val instanceof Date && !isNaN(val.getTime())) {
-    const y = val.getFullYear();
-    const m = String(val.getMonth() + 1).padStart(2, '0');
-    const d = String(val.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  }
-  if (typeof val === 'number') {
-    const ssf = XLSX.SSF || XLSX.default?.SSF;
-    if (ssf?.parse_date_code) {
-      const parsed = ssf.parse_date_code(val);
-      if (parsed && parsed.y) {
-        return `${parsed.y}-${String(parsed.m).padStart(2, '0')}-${String(parsed.d).padStart(2, '0')}`;
-      }
-    }
-    const utcMs = Date.UTC(1899, 11, 30) + Math.round(val) * 86400000;
-    return new Date(utcMs).toISOString().slice(0, 10);
-  }
-  const s = String(val).trim();
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-  // Handle d/m/yyyy
-  const dmY = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (dmY) {
-    return `${dmY[3]}-${dmY[2].padStart(2, '0')}-${dmY[1].padStart(2, '0')}`;
-  }
-  const dt = new Date(s);
-  if (!isNaN(dt.getTime())) {
-    const y = dt.getFullYear();
-    const m = String(dt.getMonth() + 1).padStart(2, '0');
-    const d = String(dt.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  }
-  return new Date().toISOString().slice(0, 10);
-};
-
-const inferChannel = (text) => {
-  const s = cleanStr(text);
-  if (/انستا|insta/i.test(s)) return 'instapay';
-  if (/محفظ|فودافون|wallet/i.test(s)) return 'wallet';
-  if (/شيك/i.test(s)) return 'check';
-  if (/بنك|تحويل|ايداع|إيداع|القاهرة|مصر|cib|الأهلى|الاهلى|الكويت/i.test(s)) return 'bank';
-  return 'cash';
-};
-
-const extractRef = (text) => {
-  const s = cleanStr(text);
-  const m = s.match(/(?:TT[A-Z0-9]+|المرجع\s*[:\-]?\s*([A-Za-z0-9]+)|رقم المستند\s*[:\-]?\s*([A-Za-z0-9]+))/i);
-  if (!m) return '';
-  return m[1] || m[2] || m[0];
-};
+const legacyUnusedCleanStr = (v) => String(v ?? '').replace(/\u0640+/g, '').replace(/\s+/g, ' ').trim();
 
 /**
  * Parse uploaded Excel workbook (.xlsx) matching either:
@@ -153,20 +95,23 @@ export function parseFactoryCustomerWorkbook(arrayBuffer, defaultCategory = 'sec
       const colItem = findCol((h) => h === 'الصنف');
       const colSaleW = findCol((h) => h === 'الوزن');
       const colSaleRet = findCol((h) => h === 'مرتجع');
-      const colSaleDisc = detectedCategory === 'sections'
-        ? findCol((h) => h === 'خصم')
-        : findCol((h) => h === 'خصم مسموح بة' || h === 'خصم مسموح به');
       const colSalePrice = findCol((h) => h === 'السعر');
-      const colAllowedDisc = detectedCategory === 'sections'
-        ? findCol((h) => h === 'خصم مسموح بة' || h === 'خصم مسموح به')
-        : -1;
+      const colPurW = findCol((h) => h === 'وزن المشتريات');
+      const isAllowedDiscHeader = (h) => h === 'خصم مسموح بة' || h === 'خصم مسموح به';
+      const isWeightDiscHeader = (h) => h === 'خصم' || h === 'خصم وزن' || h === 'خصم الوزن' || isAllowedDiscHeader(h);
+
+      const colSaleDisc = colSalePrice >= 0
+        ? hdr.findIndex((h, idx) => idx < colSalePrice && isWeightDiscHeader(h))
+        : (detectedCategory === 'sections' ? findCol((h) => h === 'خصم') : findCol(isAllowedDiscHeader));
+      const colAllowedDisc = colSalePrice >= 0
+        ? hdr.findIndex((h, idx) => idx > colSalePrice && (colPurW < 0 || idx < colPurW) && isAllowedDiscHeader(h))
+        : (detectedCategory === 'sections' ? findCol(isAllowedDiscHeader) : -1);
       const colPaid = detectedCategory === 'sections'
         ? findCol((h) => h.includes('اجمالى الدائن'))
         : findCol((h) => h === 'المسدد');
       const colDesc = findCol((h) => h.includes('البيان'));
 
       // Management dual columns (Purchases offset)
-      const colPurW = findCol((h) => h === 'وزن المشتريات');
       const colPurRet = findCol((h) => h === 'مرتجع مشتريات');
       const colPurDisc = findCol((h) => h === 'خصم مكتسب');
       // Second "السعر" column after purchase columns

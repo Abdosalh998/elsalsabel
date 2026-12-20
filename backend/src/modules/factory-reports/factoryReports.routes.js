@@ -8,5 +8,6 @@ router.use(authenticate);
 router.get('/dashboard', c.getFactoryDashboard);
 router.get('/comprehensive', c.getFactoryComprehensiveReport);
 router.get('/module', c.getFactoryModuleReport);
+router.post('/reset-branch', c.resetFactoryBranchData);
 
 module.exports = router;
