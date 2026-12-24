@@ -2300,7 +2300,7 @@ const UnifiedStoreForm = ({
   const handleSelectExisting = (e) => {
     const invId = e.target.value;
     if (!invId) return;
-    const inv = inventoryList.find(x => String(x.id) === String(invId));
+    const inv = inventoryList.find(x => String(x.sample_id || x.id) === String(invId));
     if (inv) {
       setPurchaseForm(p => ({
         ...p,
@@ -2321,11 +2321,15 @@ const UnifiedStoreForm = ({
         </label>
         <select onChange={handleSelectExisting} defaultValue="" style={{ ...fieldStyle, background: '#fff' }}>
           <option value="">-- أو أدخل صنفاً جديداً بالأسفل --</option>
-          {inventoryList.map(inv => (
-            <option key={inv.id} value={inv.id}>
-              {inv.product} {inv.company ? `[${inv.company}]` : ''} (متاح حالياً: {Number(inv.available_quantity || inv.weight_quantity || 0).toFixed(2)} كجم)
-            </option>
-          ))}
+          {inventoryList.map((inv, invIdx) => {
+            const val = inv.sample_id || inv.id || invIdx;
+            const avail = Number(inv.total_available_weight ?? inv.available_quantity ?? inv.weight_quantity ?? 0);
+            return (
+              <option key={`${val}-${invIdx}`} value={val}>
+                {inv.product} {inv.company ? `[${inv.company}]` : ''} (متاح حالياً: {avail.toFixed(2)} كجم)
+              </option>
+            );
+          })}
         </select>
       </div>
 
@@ -2404,7 +2408,7 @@ const UnifiedStoreForm = ({
         <div>
           <label style={labelStyle}>
             <Weight size={12} style={{ marginLeft: 4 }} />
-            الوزن {purchaseForm.material_type === 'scrap' ? '(كجم - اختياري)' : '(كجم/طن)'}
+            الوزن {purchaseForm.material_type === 'scrap' ? '(كجم - اختياري)' : '(كجم)'}
           </label>
           <input type="number" placeholder="مثال: 250" value={purchaseForm.quantity} min="0" step="0.001"
             onChange={e => updatePurchaseField('quantity', e.target.value)}
@@ -2450,7 +2454,7 @@ const UnifiedStoreForm = ({
         {/* Dynamic calculation summary badge */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, paddingTop: 8, borderTop: '1px dashed #cbd5e1', fontSize: '0.82rem', color: '#475569' }}>
           <div>
-            صافي الوزن: <strong style={{ color: '#2563eb' }}>{fmt(netQty, 3)} طن</strong>
+            صافي الوزن: <strong style={{ color: '#2563eb' }}>{fmt(netQty, 3)} كجم</strong>
           </div>
           {count > 0 && (
             <div>

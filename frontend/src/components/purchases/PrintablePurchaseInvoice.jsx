@@ -120,11 +120,11 @@ const PrintablePurchaseInvoice = ({ isOpen, onClose, purchase }) => {
             {printFormat === 'a4' && (
               <div>
                 {/* Header */}
-                <div style={{
+                <div className="printable-a4-header" style={{
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                   borderBottom: '2.5px solid #0284c7', paddingBottom: 16, marginBottom: 20
                 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  <div className="printable-a4-header-brand" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                     <img src="/logo.jpg" alt="شعار السلسبيل"
                       style={{ width: 68, height: 68, objectFit: 'contain', borderRadius: 10, border: '1px solid #e2e8f0' }}
                       onError={(e) => { e.target.style.display = 'none'; }}
@@ -140,7 +140,7 @@ const PrintablePurchaseInvoice = ({ isOpen, onClose, purchase }) => {
                   </div>
 
                   {/* Invoice # and Date */}
-                  <div style={{ textAlign: 'left' }}>
+                  <div className="printable-a4-header-meta" style={{ textAlign: 'left' }}>
                     <div style={{
                       display: 'inline-block', background: '#e0f2fe', color: '#0369a1',
                       fontWeight: 800, fontSize: '1.15rem', padding: '6px 14px', borderRadius: 8, marginBottom: 4
@@ -154,7 +154,7 @@ const PrintablePurchaseInvoice = ({ isOpen, onClose, purchase }) => {
                 </div>
 
                 {/* Supplier Info Card */}
-                <div style={{
+                <div className="printable-a4-info-grid" style={{
                   background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10,
                   padding: '12px 18px', marginBottom: 20, display: 'grid',
                   gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, fontSize: '0.88rem'
@@ -179,7 +179,8 @@ const PrintablePurchaseInvoice = ({ isOpen, onClose, purchase }) => {
                 </div>
 
                 {/* Items Table */}
-                <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 20 }}>
+                <div className="printable-a4-table-wrap" style={{ marginBottom: 20 }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                   <thead>
                     <tr style={{ background: '#0284c7', color: '#fff' }}>
                       <th style={{ padding: '10px 12px', textAlign: 'right', fontSize: '0.85rem' }}>#</th>
@@ -208,10 +209,11 @@ const PrintablePurchaseInvoice = ({ isOpen, onClose, purchase }) => {
                       </td>
                     </tr>
                   </tbody>
-                </table>
+                  </table>
+                </div>
 
                 {/* Totals & Settlement Box */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 20, marginBottom: 24 }}>
+                <div className="printable-a4-summary-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 20, marginBottom: 24 }}>
                   <div style={{
                     background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10,
                     padding: '14px 18px', fontSize: '0.85rem'
@@ -250,7 +252,7 @@ const PrintablePurchaseInvoice = ({ isOpen, onClose, purchase }) => {
                 </div>
 
                 {/* Signatures */}
-                <div style={{
+                <div className="printable-a4-sigs-grid" style={{
                   display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 24,
                   borderTop: '1px dashed #cbd5e1', paddingTop: 20, marginTop: 32, textAlign: 'center'
                 }}>

@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { Printer, X, FileSpreadsheet, Download } from 'lucide-react';
 import { format } from 'date-fns';
 import logo from '../../assets/logo.jpg';
+import '../common/PrintableModal.css';
 
 const PrintableReport = ({
   isOpen,
@@ -145,38 +146,37 @@ const PrintableReport = ({
   };
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 9999,
-      background: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(5px)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20
-    }}>
-      <div style={{
-        background: '#fff', borderRadius: 16, width: '95%', maxWidth: 1050,
-        maxHeight: '94vh', display: 'flex', flexDirection: 'column',
-        boxShadow: '0 25px 50px -12px rgba(0,0,0,0.3)', overflow: 'hidden'
-      }}>
+    <div className="printable-modal-overlay">
+      <div className="printable-modal-dialog" style={{ maxWidth: 1050 }}>
         {/* Top Control Bar */}
-        <div style={{
-          padding: '14px 20px', background: '#1A3A5C', color: '#fff',
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Printer size={20} color="#38bdf8" />
-            <div>
-              <div style={{ fontWeight: 800, fontSize: '1rem' }}>معاينة وطباعة التقرير</div>
-              <div style={{ fontSize: '0.75rem', color: '#93c5fd' }}>{reportTitle}</div>
+        <div className="printable-action-bar" style={{ background: '#1A3A5C', color: '#fff', borderBottom: 'none' }}>
+          <div className="printable-action-top">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Printer size={20} color="#38bdf8" />
+              <div>
+                <div className="printable-title" style={{ color: '#fff' }}>معاينة وطباعة التقرير</div>
+                <div style={{ fontSize: '0.75rem', color: '#93c5fd' }}>{reportTitle}</div>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="printable-close-btn mobile-only"
+              style={{ background: 'rgba(255,255,255,0.12)', color: '#fff' }}
+            >
+              <X size={18} />
+            </button>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="printable-action-controls">
             <button
               type="button"
               onClick={handleExportCSV}
+              className="printable-format-btn"
               style={{
-                display: 'flex', alignItems: 'center', gap: 6,
                 background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.25)',
                 color: '#fff', padding: '7px 14px', borderRadius: 8, fontSize: '0.82rem',
-                fontWeight: 700, cursor: 'pointer', transition: 'all 0.15s'
+                fontWeight: 700
               }}
             >
               <Download size={14} /> تصدير Excel (CSV)
@@ -185,11 +185,10 @@ const PrintableReport = ({
             <button
               type="button"
               onClick={handlePrint}
+              className="printable-print-btn"
               style={{
-                display: 'flex', alignItems: 'center', gap: 6,
-                background: 'linear-gradient(135deg, #10b981, #059669)', border: 'none',
-                color: '#fff', padding: '8px 18px', borderRadius: 8, fontSize: '0.88rem',
-                fontWeight: 800, cursor: 'pointer', boxShadow: '0 4px 12px rgba(16,185,129,0.3)'
+                background: 'linear-gradient(135deg, #10b981, #059669)',
+                boxShadow: '0 4px 12px rgba(16,185,129,0.3)'
               }}
             >
               <Printer size={16} /> طباعة التقرير (A4 / PDF)
@@ -198,10 +197,10 @@ const PrintableReport = ({
             <button
               type="button"
               onClick={onClose}
+              className="printable-close-btn desktop-only"
               style={{
-                background: 'rgba(255,255,255,0.1)', border: 'none', color: '#fff',
-                width: 32, height: 32, borderRadius: '50%', display: 'flex',
-                alignItems: 'center', justifyContent: 'center', cursor: 'pointer'
+                background: 'rgba(255,255,255,0.1)', color: '#fff',
+                borderRadius: '50%'
               }}
             >
               <X size={18} />
@@ -210,21 +209,18 @@ const PrintableReport = ({
         </div>
 
         {/* Scrollable Printable Document Area */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '30px 40px', background: '#f1f5f9' }}>
+        <div className="printable-scroll-viewport">
           <div
             ref={printRef}
-            style={{
-              background: '#fff', padding: '36px 40px', borderRadius: 10,
-              boxShadow: '0 4px 20px rgba(0,0,0,0.06)', minHeight: 700,
-              maxWidth: 900, margin: '0 auto'
-            }}
+            className="printable-sheet sheet-a4"
+            style={{ maxWidth: 900, minHeight: 700 }}
           >
             {/* Header */}
-            <div className="header-box" style={{
+            <div className="header-box printable-a4-header" style={{
               display: 'flex', alignItems: 'center', justifyContent: 'space-between',
               borderBottom: '2.5px solid #1A3A5C', paddingBottom: 14, marginBottom: 18
             }}>
-              <div>
+              <div className="printable-a4-header-brand">
                 <h1 style={{ fontSize: '1.4rem', fontWeight: 900, color: '#1A3A5C', marginBottom: 2 }}>
                   السلسبيل لتجارة وتوزيع البضائع
                 </h1>
@@ -237,7 +233,7 @@ const PrintableReport = ({
                 <img src={logo} alt="السلسبيل" style={{ height: 50, objectFit: 'contain' }} />
               </div>
 
-              <div style={{ textAlign: 'left', fontSize: '0.78rem', color: '#475569' }}>
+              <div className="printable-a4-header-meta" style={{ textAlign: 'left', fontSize: '0.78rem', color: '#475569' }}>
                 <div><strong>تاريخ الاستخراج:</strong> {nowFormatted}</div>
                 <div><strong>المسؤول:</strong> {userName}</div>
               </div>
@@ -263,7 +259,7 @@ const PrintableReport = ({
 
             {/* KPI Summary Grid */}
             {summaryCards.length > 0 && (
-              <div className="summary-grid" style={{
+              <div className="summary-grid printable-report-kpis" style={{
                 display: 'grid',
                 gridTemplateColumns: `repeat(${Math.min(summaryCards.length, 5)}, 1fr)`,
                 gap: 12,
@@ -287,7 +283,7 @@ const PrintableReport = ({
 
             {/* Main Table */}
             {columns.length > 0 && data.length > 0 && (
-              <div style={{ marginBottom: 24 }}>
+              <div className="printable-a4-table-wrap" style={{ marginBottom: 24 }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead>
                     <tr>
@@ -333,7 +329,7 @@ const PrintableReport = ({
             ))}
 
             {/* Signatures */}
-            <div className="signatures" style={{
+            <div className="signatures printable-a4-sigs-grid" style={{
               display: 'flex', justifyContent: 'space-between', marginTop: 40,
               paddingTop: 16, borderTop: '1px dashed #cbd5e1', fontSize: '0.82rem', color: '#475569'
             }}>

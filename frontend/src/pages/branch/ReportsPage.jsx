@@ -8,15 +8,18 @@ import {
   Receipt, Users, Filter, Printer,
   RefreshCw, AlertCircle, ArrowUpRight, Award, BarChart2, TrendingDown,
   LayoutGrid, Table as TableIcon, PieChart as PieChartIcon,
-  Palette, HandCoins, ArrowLeftRight
+  Palette, HandCoins, ArrowLeftRight, Eye
 } from 'lucide-react';
 import { format, subDays, startOfMonth, endOfMonth } from 'date-fns';
 import toast from 'react-hot-toast';
 import { reportsService } from '../../services/reports.service';
 import { customerService } from '../../services/customer.service';
 import { inventoryService } from '../../services/inventory.service';
+import { salesService } from '../../services/sales.service';
 import { useAuth } from '../../context/AuthContext';
 import PrintableReport from '../../components/reports/PrintableReport';
+import PrintableInvoice from '../../components/sales/PrintableInvoice';
+import PrintablePurchaseInvoice from '../../components/purchases/PrintablePurchaseInvoice';
 
 // ─── Helpers ──────────────────────────────────────────────────
 const fmt = (n, d = 2) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -119,6 +122,32 @@ const ReportsPage = ({ branchIdOverride = null }) => {
 
   // Print Modal State
   const [isPrintOpen, setIsPrintOpen] = useState(false);
+  const [selectedSaleForPrint, setSelectedSaleForPrint] = useState(null);
+  const [selectedPurchaseForPrint, setSelectedPurchaseForPrint] = useState(null);
+  const [loadingInvoiceId, setLoadingInvoiceId] = useState(null);
+
+  const isAdminMode = Boolean(branchIdOverride);
+  const purWeightUnit = 'كجم';
+
+  const handleViewSaleInvoice = async (row) => {
+    setLoadingInvoiceId(row.id);
+    try {
+      const res = await salesService.getSaleById(row.id, branchIdOverride ? { branch_id: branchIdOverride } : {});
+      setSelectedSaleForPrint(res.data || row);
+    } catch {
+      toast.error('تعذر تحميل تفاصيل الفاتورة');
+    } finally {
+      setLoadingInvoiceId(null);
+    }
+  };
+
+  const handleViewPurchaseInvoice = (row) => {
+    setSelectedPurchaseForPrint({
+      ...row,
+      customer_name: row.customer_name || row.supplier_name || 'بدون مورد',
+      weight_quantity: Number(row.weight_quantity || row.net_quantity || row.quantity || 0),
+    });
+  };
 
   // Load Customers & Companies lists for filters
   useEffect(() => {
@@ -284,7 +313,7 @@ const ReportsPage = ({ branchIdOverride = null }) => {
           ],
           data: [
             { section: 'إجمالي المبيعات', count: s.total_invoices || 0, amount: s.total_sales, notes: `مسدد: ${fmt(s.total_sales_paid)} | متبقي: ${fmt(s.total_sales_remaining)} ج.م | وزن مباع: ${fmt(s.total_weight_sold)} كجم` },
-            { section: 'إجمالي المشتريات والتوريدات', count: pur.total_purchases_count || 0, amount: pur.total_purchases, notes: `صافي كمية: ${fmt(pur.total_net_qty_purchased)} طن | مسدد: ${fmt(pur.total_purchases_paid)} ج.م` },
+            { section: 'إجمالي المشتريات والتوريدات', count: pur.total_purchases_count || 0, amount: pur.total_purchases, notes: `صافي كمية: ${fmt(pur.total_net_qty_purchased)} ${purWeightUnit} | مسدد: ${fmt(pur.total_purchases_paid)} ج.م` },
             { section: 'المصروفات التشغيلية', count: exp.total_expenses_count || 0, amount: exp.total_expenses, notes: 'كافة بنود المصروفات خلال الفترة' },
             { section: 'إيداعات الخزينة المباشرة', count: '-', amount: reportData?.treasuryDeposits || 0, notes: 'إيداعات ومقاصات نقدية بالخزينة' },
             { section: 'صافي التدفق المالي للفترة', count: '-', amount: reportData?.netPeriodCashFlow || 0, notes: 'المقبوضات مطروحاً منها المدفوعات' },
@@ -356,7 +385,7 @@ const ReportsPage = ({ branchIdOverride = null }) => {
           summaryCards: [
             { label: 'عدد التوريدات', value: sum.purchases_count || 0, color: '#1A3A5C' },
             { label: 'إجمالي القيمة', value: `${fmt(sum.total_amount)} ج.م`, color: '#2563eb' },
-            { label: 'صافي الكمية', value: `${fmt(sum.total_net_qty)} طن`, color: '#7c3aed' },
+            { label: 'صافي الكمية', value: `${fmt(sum.total_net_qty)} ${purWeightUnit}`, color: '#7c3aed' },
             { label: 'المسدد للموردين', value: `${fmt(sum.total_paid)} ج.م`, color: '#16a34a' },
             { label: 'المتبقي للموردين', value: `${fmt(sum.total_remaining)} ج.م`, color: '#dc2626' },
           ],
@@ -364,9 +393,9 @@ const ReportsPage = ({ branchIdOverride = null }) => {
             { header: 'التاريخ', key: 'date', render: r => r.date ? format(new Date(r.date), 'yyyy/MM/dd') : '-' },
             { header: 'المورد', key: 'supplier_name', render: r => r.supplier_name || 'مورد عام' },
             { header: 'الصنف / المنتج', key: 'product' },
-            { header: 'الوزن الإجمالي', key: 'quantity', align: 'center', render: r => `${fmt(r.quantity)} طن` },
-            { header: 'الخصم', key: 'discount', align: 'center', render: r => `${fmt(r.discount)} طن` },
-            { header: 'صافي الكمية', key: 'net_quantity', align: 'center', render: r => `${fmt(r.net_quantity)} طن` },
+            { header: 'الوزن الإجمالي', key: 'quantity', align: 'center', render: r => `${fmt(r.quantity)} ${purWeightUnit}` },
+            { header: 'الخصم', key: 'discount', align: 'center', render: r => `${fmt(r.discount)} ${purWeightUnit}` },
+            { header: 'صافي الكمية', key: 'net_quantity', align: 'center', render: r => `${fmt(r.net_quantity)} ${purWeightUnit}` },
             { header: 'إجمالي التوريد', key: 'total', align: 'left', render: r => `${fmt(r.total)} ج.م` },
             { header: 'المدفوع', key: 'paid_amount', align: 'left', render: r => `${fmt(r.paid_amount)} ج.م` },
             { header: 'المتبقي', key: 'remaining_balance', align: 'left', render: r => `${fmt(r.remaining_balance)} ج.م` }
@@ -691,7 +720,7 @@ const ReportsPage = ({ branchIdOverride = null }) => {
     ];
 
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 20 }}>
         <ChartCard title="المؤشرات المالية الرئيسية (ج.م)">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={finData} margin={{ top: 10, right: 10, left: 10, bottom: 20 }}>
@@ -760,7 +789,7 @@ const ReportsPage = ({ branchIdOverride = null }) => {
     ].filter(d => d.value > 0);
 
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 20 }}>
         <ChartCard title="أعلى المنتجات مبيعاً بالوزن (كجم)">
           {topProds.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
@@ -817,15 +846,15 @@ const ReportsPage = ({ branchIdOverride = null }) => {
     ].filter(d => d.value > 0);
 
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 20 }}>
-        <ChartCard title="صافي كميات التوريد حسب الصنف (طن)">
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 20 }}>
+        <ChartCard title={`صافي كميات التوريد حسب الصنف (${purWeightUnit})`}>
           {prodData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={prodData} margin={{ top: 10, right: 10, left: 10, bottom: 20 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                 <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#475569', fontWeight: 600 }} />
                 <YAxis tickFormatter={fmtShort} tick={{ fontSize: 11, fill: '#64748b' }} />
-                <Tooltip content={<CustomTooltip suffix=" طن" />} />
+                <Tooltip content={<CustomTooltip suffix={` ${purWeightUnit}`} />} />
                 <Bar dataKey="netQty" name="صافي الكمية" fill="#2563eb" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -869,7 +898,7 @@ const ReportsPage = ({ branchIdOverride = null }) => {
     const compData = Object.values(byCompany);
 
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 20 }}>
         <ChartCard title="الأوزان المتاحة بالمخزن حسب الشركة (كجم)">
           {compData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
@@ -928,7 +957,7 @@ const ReportsPage = ({ branchIdOverride = null }) => {
       .slice(0, 5);
 
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 20 }}>
         <ChartCard title="توزيع المقبوضات حسب قناة التحصيل">
           {channelData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
@@ -982,7 +1011,7 @@ const ReportsPage = ({ branchIdOverride = null }) => {
     ].filter(d => d.value > 0);
 
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 20 }}>
         <ChartCard title="المصروفات حسب البند / التصنيف (ج.م)">
           {catList.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
@@ -1030,7 +1059,7 @@ const ReportsPage = ({ branchIdOverride = null }) => {
       ];
 
       return (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 20 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 20 }}>
           <ChartCard title={`موقف الحساب المالي للعميل: ${c.name}`}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={statementBal} margin={{ top: 10, right: 10, left: 10, bottom: 20 }}>
@@ -1072,7 +1101,7 @@ const ReportsPage = ({ branchIdOverride = null }) => {
       }));
 
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 20 }}>
         <ChartCard title="توزيع قاعدة العملاء حسب حالة الحساب">
           {statusData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
@@ -1133,7 +1162,7 @@ const ReportsPage = ({ branchIdOverride = null }) => {
     }));
 
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 20 }}>
         <ChartCard title="حالة أوامر التلوين (عدد الأوامر)">
           {statusData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
@@ -1204,7 +1233,7 @@ const ReportsPage = ({ branchIdOverride = null }) => {
     }));
 
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 20 }}>
         {monthly.length > 0 && (
           <ChartCard title="حجم التحويلات شهرياً (ج.م)">
             <ResponsiveContainer width="100%" height="100%">
@@ -1279,7 +1308,7 @@ const ReportsPage = ({ branchIdOverride = null }) => {
     }));
 
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 20 }}>
         <ChartCard title="توزيع حركة العهد (منصرف vs مُحصَّل)">
           {flowData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
@@ -1369,7 +1398,7 @@ const ReportsPage = ({ branchIdOverride = null }) => {
     ].filter(t => t.value > 0);
 
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 20 }}>
         {monthly.length > 0 && (
           <ChartCard title="حجم التحويلات المالية شهرياً (ج.م)">
             <ResponsiveContainer width="100%" height="100%">
@@ -2017,6 +2046,15 @@ const ReportsPage = ({ branchIdOverride = null }) => {
                             {col.header}
                           </th>
                         ))}
+                        {isAdminMode && (activeModule === 'sales' || activeModule === 'purchases') && (
+                          <th style={{
+                            padding: '11px 16px', textAlign: 'center',
+                            fontWeight: 700, color: '#475569', borderBottom: '1.5px solid #e2e8f0',
+                            whiteSpace: 'nowrap'
+                          }}>
+                            عرض الفاتورة
+                          </th>
+                        )}
                       </tr>
                     </thead>
                     <tbody>
@@ -2041,6 +2079,20 @@ const ReportsPage = ({ branchIdOverride = null }) => {
                               </td>
                             );
                           })}
+                          {isAdminMode && (activeModule === 'sales' || activeModule === 'purchases') && (
+                            <td style={{ padding: '11px 16px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                disabled={activeModule === 'sales' && loadingInvoiceId === row.id}
+                                onClick={() => (activeModule === 'sales' ? handleViewSaleInvoice(row) : handleViewPurchaseInvoice(row))}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.78rem', padding: '4px 10px' }}
+                              >
+                                <Eye size={14} />
+                                {activeModule === 'sales' && loadingInvoiceId === row.id ? 'جاري التحميل...' : 'عرض الفاتورة'}
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -2063,6 +2115,18 @@ const ReportsPage = ({ branchIdOverride = null }) => {
         data={printConfig.data}
         branchName={user?.branch_name || 'فرع السلسبيل'}
         userName={user?.name || 'مسؤول الفرع'}
+      />
+
+      <PrintableInvoice
+        isOpen={Boolean(selectedSaleForPrint)}
+        onClose={() => setSelectedSaleForPrint(null)}
+        sale={selectedSaleForPrint}
+      />
+
+      <PrintablePurchaseInvoice
+        isOpen={Boolean(selectedPurchaseForPrint)}
+        onClose={() => setSelectedPurchaseForPrint(null)}
+        purchase={selectedPurchaseForPrint}
       />
     </div>
   );

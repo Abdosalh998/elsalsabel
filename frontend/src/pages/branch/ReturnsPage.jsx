@@ -126,7 +126,7 @@ const ReturnsPage = () => {
       return toast.error('يرجى إدخال وزن صحيح');
     }
     if (!form.price_per_ton || Number(form.price_per_ton) <= 0) {
-      return toast.error('يرجى إدخال سعر طن صحيح');
+      return toast.error('يرجى إدخال سعر كجم صحيح');
     }
 
     setIsSubmitting(true);
@@ -405,7 +405,7 @@ const ReturnsPage = () => {
           <div>
             <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>إجمالي الوزن الداخل للمخزن</div>
             <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#0284c7' }}>
-              {fmt(summary?.total_weight || 0, 3)} <span style={{ fontSize: '0.78rem', fontWeight: 600 }}>طن</span>
+              {fmt(summary?.total_weight || 0, 3)} <span style={{ fontSize: '0.78rem', fontWeight: 600 }}>كجم</span>
             </div>
           </div>
         </div>
@@ -643,7 +643,7 @@ const ReturnsPage = () => {
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
         title="تأكيد حذف المرتجع"
-        message={`هل أنت متأكد من حذف فاتورة المرتجع #${deleteTarget?.id} للصنف (${deleteTarget?.product})؟ سيتم خصم الوزن المسترجع (${deleteTarget?.weight} طن) من المخزن تلقائياً.`}
+        message={`هل أنت متأكد من حذف فاتورة المرتجع #${deleteTarget?.id} للصنف (${deleteTarget?.product})؟ سيتم خصم الوزن المسترجع (${deleteTarget?.weight} كجم) من المخزن تلقائياً.`}
         confirmText="نعم، حذف المرتجع"
         confirmVariant="danger"
       />

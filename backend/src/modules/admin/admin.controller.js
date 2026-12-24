@@ -402,7 +402,7 @@ const getBranchPurchases = async (req, res, next) => {
     }
 
     const result = await pool.query(
-      `SELECT p.*, c.name as supplier_name FROM purchases p
+      `SELECT p.*, c.name as supplier_name, COALESCE(c.name, 'بدون مورد') as customer_name FROM purchases p
        LEFT JOIN customers c ON c.id = p.customer_id
        ${where} ORDER BY p.date DESC, p.id DESC LIMIT $${idx} OFFSET $${idx + 1}`,
       [...params, limit, offset]

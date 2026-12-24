@@ -174,14 +174,15 @@ const AdminReportsPage = () => {
         </div>
 
         {/* Dropdown to switch branch or all */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', maxWidth: '100%' }}>
           <label style={{ fontSize: '0.88rem', fontWeight: 700, color: '#e2e8f0' }}>اختر الفرع:</label>
           <select
             className="form-input"
             value={selectedBranchId}
             onChange={(e) => handleBranchChange(e.target.value)}
             style={{
-              minWidth: 260,
+              minWidth: 0,
+              width: 'min(100%, 280px)',
               fontWeight: 700,
               background: '#fff',
               color: '#0f172a',
@@ -250,7 +251,7 @@ const AdminReportsPage = () => {
             </div>
 
             {/* Custom Dates */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <input
                 type="date"
                 className="form-input"
@@ -328,7 +329,7 @@ const AdminReportsPage = () => {
                   className="no-print"
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
                     gap: 14,
                     marginBottom: 20,
                   }}

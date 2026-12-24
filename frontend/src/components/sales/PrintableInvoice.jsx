@@ -143,11 +143,11 @@ const PrintableInvoice = ({ isOpen, onClose, sale }) => {
             {printFormat === 'a4' && (
               <div>
                 {/* Header */}
-                <div style={{
+                <div className="printable-a4-header" style={{
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                   borderBottom: '2.5px solid #0284c7', paddingBottom: 16, marginBottom: 20
                 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  <div className="printable-a4-header-brand" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                     <img src="/logo.jpg" alt="شعار السلسبيل"
                       style={{ width: 68, height: 68, objectFit: 'contain', borderRadius: 10, border: '1px solid #e2e8f0' }}
                       onError={(e) => { e.target.style.display = 'none'; }}
@@ -168,7 +168,7 @@ const PrintableInvoice = ({ isOpen, onClose, sale }) => {
                   </div>
 
                   {/* Invoice # and Date */}
-                  <div style={{ textAlign: 'left' }}>
+                  <div className="printable-a4-header-meta" style={{ textAlign: 'left' }}>
                     <div style={{
                       display: 'inline-block', background: '#e0f2fe', color: '#0369a1',
                       fontWeight: 800, fontSize: '1.15rem', padding: '6px 14px', borderRadius: 8, marginBottom: 4
@@ -217,7 +217,7 @@ const PrintableInvoice = ({ isOpen, onClose, sale }) => {
                 </div>
 
                 {/* Items Table */}
-                <div style={{ marginBottom: 20 }}>
+                <div className="printable-a4-table-wrap" style={{ marginBottom: 20 }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}>
                     <thead>
                       <tr style={{ background: '#f1f5f9', borderBottom: '2px solid #cbd5e1' }}>
@@ -274,7 +274,7 @@ const PrintableInvoice = ({ isOpen, onClose, sale }) => {
 
                 {/* Returns Table if any */}
                 {returns.length > 0 && (
-                  <div style={{ marginBottom: 20 }}>
+                  <div className="printable-a4-table-wrap" style={{ marginBottom: 20 }}>
                     <div style={{
                       fontSize: '0.88rem', fontWeight: 800, color: '#dc2626',
                       marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6
@@ -315,7 +315,7 @@ const PrintableInvoice = ({ isOpen, onClose, sale }) => {
                 )}
 
                 {/* Financial Summary Grid */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: 16, marginBottom: 20 }}>
+                <div className="printable-a4-summary-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: 16, marginBottom: 20 }}>
 
                   {/* Previous Invoices */}
                   <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '12px 14px', display: 'flex', flexDirection: 'column' }}>
@@ -445,7 +445,7 @@ const PrintableInvoice = ({ isOpen, onClose, sale }) => {
                 </div>
 
                 {/* Signatures */}
-                <div style={{
+                <div className="printable-a4-sigs-grid" style={{
                   display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end',
                   marginTop: 32, paddingTop: 16, borderTop: '1px solid #e2e8f0',
                   fontSize: '0.82rem', color: '#64748b'

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { adminService } from '../../services/admin.service';
+import { salesService } from '../../services/sales.service';
 import { format, startOfWeek, startOfMonth, subMonths, endOfMonth } from 'date-fns';
 import {
   ArrowRight, TrendingUp, ShoppingCart, DollarSign, Users, Package, Wallet,
@@ -9,6 +10,9 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import AdminTreasuryOverlay from '../../components/admin/AdminTreasuryOverlay';
+import PrintableInvoice from '../../components/sales/PrintableInvoice';
+import PrintablePurchaseInvoice from '../../components/purchases/PrintablePurchaseInvoice';
+import PrintableFactoryInvoice from '../../components/factory/PrintableFactoryInvoice';
 import '../../components/common/DataTable.css';
 
 const tabs = [
@@ -81,6 +85,30 @@ const AdminBranchView = () => {
   const [treasury, setTreasury] = useState(null);
   const [loading, setLoading] = useState(false);
   const [showTreasuryOverlay, setShowTreasuryOverlay] = useState(false);
+  const [selectedSaleForPrint, setSelectedSaleForPrint] = useState(null);
+  const [selectedPurchaseForPrint, setSelectedPurchaseForPrint] = useState(null);
+  const [factoryInvoiceModal, setFactoryInvoiceModal] = useState({ open: false, invoice: null, type: 'sale' });
+  const [loadingInvoiceId, setLoadingInvoiceId] = useState(null);
+
+  const handleViewSaleInvoice = async (row) => {
+    setLoadingInvoiceId(row.id);
+    try {
+      const res = await salesService.getSaleById(row.id, { branch_id: branchId });
+      setSelectedSaleForPrint(res.data || row);
+    } catch {
+      toast.error('تعذر تحميل تفاصيل فاتورة المبيعات');
+    } finally {
+      setLoadingInvoiceId(null);
+    }
+  };
+
+  const handleViewPurchaseInvoice = (row) => {
+    setSelectedPurchaseForPrint({
+      ...row,
+      customer_name: row.customer_name || row.supplier_name || 'بدون مورد',
+      weight_quantity: Number(row.weight_quantity || row.net_quantity || row.quantity || 0),
+    });
+  };
 
   // Filters
   const [dateFilter, setDateFilter] = useState('all');
@@ -301,7 +329,7 @@ const AdminBranchView = () => {
         </div>
 
         {/* Operational Status Breakdown */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 16 }}>
           {/* Inventory Overview */}
           <div className="card" style={{ padding: 20 }}>
             <h3 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -425,6 +453,19 @@ const AdminBranchView = () => {
         { h: 'الصافي (كجم)', r: (r) => fmt(r.net_weight) },
         { h: 'الإجمالي', r: (r) => <span style={{ color: 'var(--success)', fontWeight: 700 }}>{fmt(r.total_amount)} ج.م</span> },
         { h: 'المدفوع', r: (r) => fmt(r.paid_amount) },
+        {
+          h: 'عرض الفاتورة',
+          r: (r) => (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => setFactoryInvoiceModal({ open: true, invoice: r, type: 'sale' })}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 9px', fontSize: '0.76rem' }}
+            >
+              <Eye size={13} /> عرض
+            </button>
+          ),
+        },
       ],
       purchases: [
         { h: 'رقم الفاتورة', r: (r) => r.invoice_number },
@@ -434,6 +475,19 @@ const AdminBranchView = () => {
         { h: 'الصافي (كجم)', r: (r) => fmt(r.net_weight) },
         { h: 'الإجمالي', r: (r) => <span style={{ color: 'var(--warning)', fontWeight: 700 }}>{fmt(r.total_amount)} ج.م</span> },
         { h: 'المدفوع', r: (r) => fmt(r.paid_amount) },
+        {
+          h: 'عرض الفاتورة',
+          r: (r) => (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => setFactoryInvoiceModal({ open: true, invoice: r, type: 'purchase' })}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 9px', fontSize: '0.76rem' }}
+            >
+              <Eye size={13} /> عرض
+            </button>
+          ),
+        },
       ],
       customers: [
         { h: 'الكود', r: (r) => r.customer_code || '-' },
@@ -517,6 +571,20 @@ const AdminBranchView = () => {
         { h: 'المدفوع', r: (r) => fmt(r.paid_amount) },
         { h: 'التسوية', r: (r) => Number(r.settlement_amount) > 0 ? <span style={{ color: '#d97706', fontWeight: 700 }}>⚡ {fmt(r.settlement_amount)}</span> : '-' },
         { h: 'المتبقي', r: (r) => Number(r.remaining_balance) > 0 ? <span style={{ color: 'var(--danger)', fontWeight: 700 }}>{fmt(r.remaining_balance)}</span> : '0.00' },
+        {
+          h: 'عرض الفاتورة',
+          r: (r) => (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={loadingInvoiceId === r.id}
+              onClick={() => handleViewSaleInvoice(r)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 9px', fontSize: '0.76rem' }}
+            >
+              <Eye size={13} /> {loadingInvoiceId === r.id ? '...' : 'عرض الفاتورة'}
+            </button>
+          ),
+        },
       ],
       purchases: [
         { h: 'التاريخ', r: (r) => fmtDate(r.date) },
@@ -525,6 +593,19 @@ const AdminBranchView = () => {
         { h: 'الوزن / الكمية', r: (r) => `${fmt(r.weight_quantity || r.quantity)} كجم` },
         { h: 'الإجمالي', r: (r) => <span style={{ color: 'var(--warning)', fontWeight: 700 }}>{fmt(r.total)} ج.م</span> },
         { h: 'الخصم من الخزينة', r: (r) => fmt(r.treasury_balance) },
+        {
+          h: 'عرض الفاتورة',
+          r: (r) => (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => handleViewPurchaseInvoice(r)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 9px', fontSize: '0.76rem' }}
+            >
+              <Eye size={13} /> عرض الفاتورة
+            </button>
+          ),
+        },
       ],
       treasury: [
         { h: 'التاريخ', r: (r) => fmtDate(r.date) },
@@ -676,8 +757,8 @@ const AdminBranchView = () => {
         <table className="datatable">
           <thead>
             <tr>
-              {cols.map((c) => (
-                <th key={c.h} style={{ textAlign: 'right' }}>
+              {cols.map((c, idx) => (
+                <th key={`${c.h}-${idx}`} style={{ textAlign: 'right' }}>
                   {c.h}
                 </th>
               ))}
@@ -805,7 +886,7 @@ const AdminBranchView = () => {
 
         {/* Quick Search inside Tab */}
         {activeTab !== 'summary' && (
-          <div style={{ position: 'relative', minWidth: 220 }}>
+          <div style={{ position: 'relative', minWidth: 0, width: 'min(100%, 240px)' }}>
             <Search size={15} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
             <input
               type="text"
@@ -910,6 +991,26 @@ const AdminBranchView = () => {
         branchId={branchId}
         branchName={branch?.name}
         onOpenTreasuryTab={() => setActiveTab('treasury')}
+      />
+
+      {/* Sales & Purchases Printable Invoice Previews */}
+      <PrintableInvoice
+        isOpen={Boolean(selectedSaleForPrint)}
+        onClose={() => setSelectedSaleForPrint(null)}
+        sale={selectedSaleForPrint}
+      />
+
+      <PrintablePurchaseInvoice
+        isOpen={Boolean(selectedPurchaseForPrint)}
+        onClose={() => setSelectedPurchaseForPrint(null)}
+        purchase={selectedPurchaseForPrint}
+      />
+
+      <PrintableFactoryInvoice
+        isOpen={factoryInvoiceModal.open}
+        onClose={() => setFactoryInvoiceModal({ open: false, invoice: null, type: 'sale' })}
+        invoice={factoryInvoiceModal.invoice}
+        type={factoryInvoiceModal.type}
       />
     </div>
   );

@@ -93,21 +93,21 @@ const PrintableReturnInvoice = ({ isOpen, onClose, returnData }) => {
             {/* A4 */}
             {printFormat === 'a4' && (
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2.5px solid #dc2626', paddingBottom: 16, marginBottom: 20 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                <div className="printable-a4-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2.5px solid #dc2626', paddingBottom: 16, marginBottom: 20 }}>
+                  <div className="printable-a4-header-brand" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                     <img src="/logo.jpg" alt="شعار" style={{ width: 68, height: 68, objectFit: 'contain', borderRadius: 10, border: '1px solid #e2e8f0' }} onError={e => e.target.style.display = 'none'} />
                     <div>
                       <h1 style={{ margin: 0, fontSize: '1.45rem', fontWeight: 800, color: '#dc2626' }}>مؤسسة السلسبيل للتجارة والتوزيع</h1>
                       <div style={{ fontSize: '0.85rem', color: '#64748b', marginTop: 3 }}>إدارة المرتجعات — فاتورة مرتجع بضاعة</div>
                     </div>
                   </div>
-                  <div style={{ textAlign: 'left' }}>
+                  <div className="printable-a4-header-meta" style={{ textAlign: 'left' }}>
                     <div style={{ display: 'inline-block', background: '#fee2e2', color: '#dc2626', fontWeight: 800, fontSize: '1.15rem', padding: '6px 14px', borderRadius: 8, marginBottom: 4 }}>فاتورة مرتجع #{invoiceNumber}</div>
                     <div style={{ fontSize: '0.85rem', color: '#64748b' }}>التاريخ: <strong>{format(returnDate, 'yyyy/MM/dd')}</strong></div>
                   </div>
                 </div>
 
-                <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '12px 18px', marginBottom: 20, display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 12, fontSize: '0.88rem' }}>
+                <div className="printable-a4-info-grid" style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '12px 18px', marginBottom: 20, display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 12, fontSize: '0.88rem' }}>
                   <div>
                     <span style={{ color: '#64748b', fontSize: '0.78rem', display: 'block' }}>العميل / الجهة المرتجعة:</span>
                     <strong style={{ color: '#0f172a', fontSize: '1rem' }}>{returnData.customer_name || 'بدون عميل'}</strong>
@@ -125,7 +125,8 @@ const PrintableReturnInvoice = ({ isOpen, onClose, returnData }) => {
                   </div>
                 </div>
 
-                <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 20 }}>
+                <div className="printable-a4-table-wrap" style={{ marginBottom: 20 }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                   <thead>
                     <tr style={{ background: '#dc2626', color: '#fff' }}>
                       <th style={{ padding: '10px 12px', textAlign: 'right', fontSize: '0.85rem' }}>#</th>
@@ -148,16 +149,17 @@ const PrintableReturnInvoice = ({ isOpen, onClose, returnData }) => {
                       <td style={{ padding: '12px', textAlign: 'left', fontWeight: 800, fontSize: '1rem', color: '#0f172a' }}>{fmt(totalAmount)} ج.م</td>
                     </tr>
                   </tbody>
-                </table>
+                  </table>
+                </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 20, marginBottom: 24 }}>
+                <div className="printable-a4-summary-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 20, marginBottom: 24 }}>
                   <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '14px 18px', fontSize: '0.85rem' }}>
                     <span style={{ fontWeight: 700, color: '#475569', display: 'block', marginBottom: 6 }}>ملاحظات المرتجع:</span>
                     <p style={{ color: returnData.notes ? '#1e293b' : '#94a3b8', margin: 0, lineHeight: 1.6 }}>{returnData.notes || 'لا توجد ملاحظات مسجلة.'}</p>
                   </div>
                   <div style={{ background: '#fff5f5', border: '1.5px solid #fecaca', borderRadius: 10, padding: '14px 18px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #fee2e2', fontSize: '0.9rem' }}>
-                      <span style={{ color: '#475569' }}>وزن المرتجع (طن):</span>
+                      <span style={{ color: '#475569' }}>وزن المرتجع (كجم):</span>
                       <strong>{fmt(weight, 3)}</strong>
                     </div>
                     {rollsCount > 0 && (
@@ -180,7 +182,7 @@ const PrintableReturnInvoice = ({ isOpen, onClose, returnData }) => {
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 24, borderTop: '1px dashed #cbd5e1', paddingTop: 20, marginTop: 32, textAlign: 'center' }}>
+                <div className="printable-a4-sigs-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 24, borderTop: '1px dashed #cbd5e1', paddingTop: 20, marginTop: 32, textAlign: 'center' }}>
                   {['توقيع أمين المخزن / المستلم', 'توقيع المحاسب المسؤول', 'توقيع العميل / المورد'].map(sig => (
                     <div key={sig}>
                       <div style={{ fontSize: '0.82rem', color: '#64748b', marginBottom: 36 }}>{sig}</div>

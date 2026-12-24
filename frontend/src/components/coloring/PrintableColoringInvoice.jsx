@@ -167,6 +167,7 @@ const PrintableColoringInvoice = ({ isOpen, onClose, order }) => {
             <div className="no-break" style={{ width: '100%' }}>
               {/* Header */}
               <div
+                className="printable-a4-header"
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -176,7 +177,7 @@ const PrintableColoringInvoice = ({ isOpen, onClose, order }) => {
                   marginBottom: 14,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div className="printable-a4-header-brand" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <img
                     src="/logo.jpg"
                     alt="شعار"
@@ -200,7 +201,7 @@ const PrintableColoringInvoice = ({ isOpen, onClose, order }) => {
                     </div>
                   </div>
                 </div>
-                <div style={{ textAlign: 'left' }}>
+                <div className="printable-a4-header-meta" style={{ textAlign: 'left' }}>
                   <div
                     style={{
                       display: 'inline-block',
@@ -224,6 +225,7 @@ const PrintableColoringInvoice = ({ isOpen, onClose, order }) => {
 
               {/* Order Meta Info Card */}
               <div
+                className="printable-a4-info-grid"
                 style={{
                   background: '#f8fafc',
                   border: '1px solid #e2e8f0',
@@ -292,7 +294,8 @@ const PrintableColoringInvoice = ({ isOpen, onClose, order }) => {
               </div>
 
               {/* Quantities Table */}
-              <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 14 }}>
+              <div className="printable-a4-table-wrap" style={{ marginBottom: 14 }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={{ background: '#2563eb', color: '#fff' }}>
                     <th style={{ padding: '8px 10px', textAlign: 'right', fontSize: '0.82rem' }}>البيان</th>
@@ -351,10 +354,11 @@ const PrintableColoringInvoice = ({ isOpen, onClose, order }) => {
                     </td>
                   </tr>
                 </tbody>
-              </table>
+                </table>
+              </div>
 
               {/* Cost & Settlement Section */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: 14, marginBottom: 16 }}>
+              <div className="printable-a4-summary-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: 14, marginBottom: 16 }}>
                 <div
                   style={{
                     background: '#f8fafc',
@@ -414,6 +418,7 @@ const PrintableColoringInvoice = ({ isOpen, onClose, order }) => {
 
               {/* Signatures */}
               <div
+                className="printable-a4-sigs-grid"
                 style={{
                   display: 'grid',
                   gridTemplateColumns: 'repeat(3, 1fr)',

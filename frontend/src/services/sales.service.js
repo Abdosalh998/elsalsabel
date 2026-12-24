@@ -6,8 +6,8 @@ export const salesService = {
     return data;
   },
 
-  getSaleById: async (id) => {
-    const { data } = await api.get(`/sales/${id}`);
+  getSaleById: async (id, params = {}) => {
+    const { data } = await api.get(`/sales/${id}`, { params });
     return data;
   },
 

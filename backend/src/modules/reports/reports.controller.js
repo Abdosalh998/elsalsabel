@@ -459,13 +459,21 @@ const getPurchasesReport = async (req, res, next) => {
         p.date,
         p.customer_id,
         c.name AS supplier_name,
+        COALESCE(c.name, 'بدون مورد') AS customer_name,
         c.phone AS supplier_phone,
         p.product,
+        p.company,
+        p.count,
+        p.weight_quantity,
         p.quantity,
         p.discount,
         COALESCE(p.quantity_after_discount, p.quantity - COALESCE(p.discount, 0)) AS net_quantity,
-        CASE WHEN COALESCE(p.quantity_after_discount, 0) > 0 THEN (p.total / p.quantity_after_discount) ELSE 0 END AS price_per_ton,
+        CASE WHEN COALESCE(p.price_per_ton, 0) > 0 THEN p.price_per_ton
+             WHEN COALESCE(p.weight_quantity, 0) > 0 THEN (p.total / p.weight_quantity)
+             WHEN COALESCE(p.quantity_after_discount, 0) > 0 THEN (p.total / p.quantity_after_discount)
+             ELSE 0 END AS price_per_ton,
         p.total,
+        COALESCE(p.credit_used, 0) AS credit_used,
         (p.treasury_balance + COALESCE(p.credit_used, 0)) AS paid_amount,
         GREATEST(0, p.total - p.treasury_balance - COALESCE(p.credit_used, 0)) AS remaining_balance,
         p.treasury_balance,

@@ -235,7 +235,7 @@ const getSaleById = async (req, res, next) => {
       WHERE customer_id = $1 AND branch_id = $2 AND id != $3 AND remaining_balance > 0 AND date <= $4
       ORDER BY date DESC, invoice_number DESC
       LIMIT 5
-    `, [sale.customer_id, branch_id, id, sale.date]);
+    `, [sale.customer_id, branch_id || sale.branch_id, id, sale.date]);
     sale.previous_unpaid_invoices = prevInvoicesRes.rows;
 
     return sendSuccess(res, sale);
@@ -420,7 +420,7 @@ const addSale = async (req, res, next) => {
       const rolls_count = Number(ret.rolls_count || ret.count || 0);
       const price_per_ton = Number(ret.price_per_ton || 0);
       if (weight <= 0 || price_per_ton <= 0) {
-        throw new Error('يرجى إدخال وزن وسعر طن صحيحين لكل صنف مرتجع');
+        throw new Error('يرجى إدخال وزن وسعر كجم صحيحين لكل صنف مرتجع');
       }
       const lineReturnTotal = weight * price_per_ton; // حاصل ضرب الوزن في سعر الوزن
 

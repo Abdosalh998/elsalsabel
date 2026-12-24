@@ -208,7 +208,7 @@ const addReturn = async (req, res, next) => {
     const returnWeight = Number(weight);
     const tonPrice = Number(price_per_ton);
     if (returnWeight <= 0 || tonPrice <= 0) {
-      throw new Error('يرجى إدخال وزن وسعر طن صحيحين');
+      throw new Error('يرجى إدخال وزن وسعر كجم صحيحين');
     }
 
     // Customer resolution
@@ -356,7 +356,7 @@ const addReturn = async (req, res, next) => {
           [currentCredit, currentDebt, finalCustomerId]
         );
 
-        let balNote = `مرتجع بضاعة #${returnId}: ${finalProduct} (${returnWeight} طن × ${tonPrice})`;
+        let balNote = `مرتجع بضاعة #${returnId}: ${finalProduct} (${returnWeight} كجم × ${tonPrice})`;
         if (debtOffset > 0 && creditAdded > 0) {
           balNote += ` [مقاصة مديونية: ${debtOffset.toFixed(2)} + إضافة للرصيد: ${creditAdded.toFixed(2)}]`;
         } else if (debtOffset > 0) {

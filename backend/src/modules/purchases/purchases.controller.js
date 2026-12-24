@@ -518,7 +518,7 @@ const updatePurchasePrice = async (req, res, next) => {
     const { id } = req.params;
     const { price_per_ton } = req.body;
 
-    if (!price_per_ton || Number(price_per_ton) <= 0) throw new Error('يرجى إدخال سعر طن صحيح');
+    if (!price_per_ton || Number(price_per_ton) <= 0) throw new Error('يرجى إدخال سعر كجم صحيح');
 
     const purRes = await client.query(
       `SELECT * FROM purchases WHERE id=$1 AND branch_id=$2 FOR UPDATE`, [id, branch_id]

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   FileText, Printer, FileSpreadsheet, Users, Truck, Flame, Landmark,
   ArrowLeftRight, ShoppingCart, PackagePlus, Boxes, Receipt, HandCoins,
-  Search, RotateCcw, BarChart3, Table2, Layers, Factory, Calendar
+  Search, RotateCcw, BarChart3, Table2, Layers, Factory, Calendar, Eye
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -13,6 +13,7 @@ import { format, subDays, startOfMonth } from 'date-fns';
 import * as XLSX from 'xlsx';
 import { factoryReportsService } from '../../services/factoryReports.service';
 import PrintableReport from '../../components/reports/PrintableReport';
+import PrintableFactoryInvoice from '../../components/factory/PrintableFactoryInvoice';
 import { useAuth } from '../../context/AuthContext';
 import '../../components/common/DataTable.css';
 
@@ -113,6 +114,8 @@ const KpiCard = ({ label, value, sub, color = '#0F172A', bg = '#F8FAFC', border 
 
 const FactoryReportsPage = ({ branchIdOverride = null }) => {
   const { user } = useAuth();
+  const isAdminMode = Boolean(branchIdOverride);
+  const [invoicePreview, setInvoicePreview] = useState({ open: false, invoice: null, type: 'sale' });
   const [activeModule, setActiveModule] = useState('comprehensive');
   const [activeView, setActiveView] = useState('both'); // 'both' | 'charts' | 'table'
   const [activeShortcut, setActiveShortcut] = useState('all');
@@ -1196,6 +1199,9 @@ const FactoryReportsPage = ({ branchIdOverride = null }) => {
                         {reportConfig.columns.map((c, idx) => (
                           <th key={idx}>{c.header}</th>
                         ))}
+                        {isAdminMode && (activeModule === 'sales' || activeModule === 'purchases') && (
+                          <th style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>عرض الفاتورة</th>
+                        )}
                       </tr>
                     </thead>
                     <tbody>
@@ -1207,6 +1213,18 @@ const FactoryReportsPage = ({ branchIdOverride = null }) => {
                               {col.render ? col.render(row) : (row[col.key] ?? '-')}
                             </td>
                           ))}
+                          {isAdminMode && (activeModule === 'sales' || activeModule === 'purchases') && (
+                            <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                onClick={() => setInvoicePreview({ open: true, invoice: row, type: activeModule === 'sales' ? 'sale' : 'purchase' })}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px', fontSize: '0.76rem' }}
+                              >
+                                <Eye size={13} /> عرض الفاتورة
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -1276,6 +1294,13 @@ const FactoryReportsPage = ({ branchIdOverride = null }) => {
         data={rows}
         branchName={user?.branch_name || 'المصنع'}
         userName={user?.full_name || 'مسؤول المصنع'}
+      />
+
+      <PrintableFactoryInvoice
+        isOpen={invoicePreview.open}
+        onClose={() => setInvoicePreview({ open: false, invoice: null, type: 'sale' })}
+        invoice={invoicePreview.invoice}
+        type={invoicePreview.type}
       />
     </div>
   );
